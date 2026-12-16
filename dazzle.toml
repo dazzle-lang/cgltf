@@ -1,12 +1,12 @@
 [module]
 name    = "cgltf"
-version = "0.2.0"
+version = "0.3.0"
 sources = ["src/**/*.dz"]
 
 # A binding of cgltf 1.15, the glTF 2.0 reader in one C header: a scene made in Blender or
 # any other editor, read node by node, with names, transforms, meshes, materials and their
 # textures, lights, cameras, custom properties, shape keys, skins and animations. Programs
-# depend on it, `gltf = { git = "https://github.com/dazzle-lang/cgltf", version = "0.2.0" }`,
+# depend on it, `gltf = { git = "https://github.com/dazzle-lang/cgltf", version = "0.3.0" }`,
 # and call `gltf::Asset::load`; cgltf itself is the private dependency `native`, reached
 # only through this module. A program's own `dazzle.lock` pins the commits this module and
 # cgltf are fetched at (spec §3.2).

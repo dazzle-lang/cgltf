@@ -9,7 +9,7 @@ components it needs.
 
 ```toml
 [dependencies]
-gltf = { git = "https://github.com/dazzle-lang/cgltf", version = "0.2.0" }
+gltf = { git = "https://github.com/dazzle-lang/cgltf", version = "0.3.0" }
 std  = { open = true }
 ```
 
@@ -178,11 +178,12 @@ its functions renamed, `cgltf_parse` to `dzcgltf_parse`, so a program can use bo
 
 | This module | cgltf | Dazzle |
 |---|---|---|
+| 0.3.0 | 1.15 | `master` of 2026-12-16 or later; changes what a program writes, below |
 | 0.2.0 | 1.15 | `master` of 2026-12-16 or later |
 | 0.1.1 | 1.15 | `master` of 2026-12-16 or later |
 | 0.1.0 | 1.15 | `master` of 2026-12-16 or later; a name past ASCII is read as the file escapes it, `T\u00fcr` |
 
-`master`, since 0.2.0, changes what a program writes, so that there is one way to do each
+0.3.0 changes what a program written for 0.2.0 writes, so that there is one way to do each
 thing, a failure is one, and counts are `usize`:
 
 - How many of a kind is its iterator's `len`: `asset.meshes().len()` for `mesh_count()`,
