@@ -153,11 +153,18 @@ fbuf = Buffer()
 features = {
     "asset": {"version": "2.0", "generator": "dazzle-lang/cgltf tests"},
     "scene": 0,
-    "scenes": [{"name": "Features", "nodes": [0, 1]}],
+    "scenes": [{"name": "Features", "nodes": [0, 1, 2]}],
     "nodes": [
         {"name": "Eye", "camera": 0, "translation": [0, 2, 10]},
         {"name": "Map", "camera": 1, "translation": [0, 50, 0]},
+        {"name": "Car", "mesh": 0},
     ],
+    # A car painted in its lacquer, blue in its "Night" variant and as it is in "Day".
+    "meshes": [{"name": "Body", "primitives": [{
+        "attributes": {"POSITION": fbuf.floats([(0, 0, 0), (1, 0, 0), (0, 1, 0)], "VEC3")},
+        "material": 2,
+        "extensions": {"KHR_materials_variants": {"mappings": [
+            {"material": 3, "variants": [1]}]}}}]}],
     "cameras": [
         {"name": "Lens", "type": "perspective", "extras": {"lens": 50},
          "perspective": {"yfov": 0.75, "aspectRatio": 1.5, "znear": 0.1, "zfar": 100}},
@@ -167,7 +174,13 @@ features = {
     ],
     # A tiled material: its colour moved, turned and scaled on the UV map, its normal map a
     # WebP alone, as Blender's exporter writes one with Images › WebP, and a sampler.
-    "extensionsUsed": ["KHR_texture_transform", "EXT_texture_webp"],
+    "extensionsUsed": ["KHR_texture_transform", "EXT_texture_webp", "KHR_materials_variants",
+                       "KHR_materials_clearcoat", "KHR_materials_transmission",
+                       "KHR_materials_volume", "KHR_materials_ior", "KHR_materials_specular",
+                       "KHR_materials_sheen", "KHR_materials_iridescence",
+                       "KHR_materials_anisotropy", "KHR_materials_dispersion"],
+    "extensions": {"KHR_materials_variants": {"variants": [{"name": "Day"},
+                                                           {"name": "Night"}]}},
     "materials": [
         {"name": "Tiled",
          "pbrMetallicRoughness": {"baseColorTexture": {
@@ -176,6 +189,25 @@ features = {
          "normalTexture": {"index": 1, "scale": 0.5},
          "occlusionTexture": {"index": 0, "texCoord": 1, "strength": 0.25}},
         {"name": "Plain"},
+        # Every material extension, each with values other than its defaults.
+        {"name": "Lacquer", "extensions": {
+            "KHR_materials_clearcoat": {"clearcoatFactor": 0.75,
+                                        "clearcoatRoughnessFactor": 0.125,
+                                        "clearcoatNormalTexture": {"index": 0}},
+            "KHR_materials_transmission": {"transmissionFactor": 0.5},
+            "KHR_materials_volume": {"thicknessFactor": 2, "attenuationDistance": 3,
+                                     "attenuationColor": [1, 0.5, 0.25]},
+            "KHR_materials_ior": {"ior": 1.45},
+            "KHR_materials_specular": {"specularFactor": 0.5,
+                                       "specularColorFactor": [1, 0.75, 0.5]},
+            "KHR_materials_sheen": {"sheenColorFactor": [0.25, 0.5, 1],
+                                    "sheenRoughnessFactor": 0.625},
+            "KHR_materials_iridescence": {"iridescenceFactor": 1,
+                                          "iridescenceThicknessMaximum": 500},
+            "KHR_materials_anisotropy": {"anisotropyStrength": 0.5,
+                                         "anisotropyRotation": 1.5},
+            "KHR_materials_dispersion": {"dispersion": 0.25}}},
+        {"name": "Blue", "pbrMetallicRoughness": {"baseColorFactor": [0, 0, 1, 1]}},
     ],
     "textures": [
         {"name": "bricks", "source": 0, "sampler": 0},

@@ -266,6 +266,26 @@ pub view struct Primitive {
         return Material(m_asset, native::dzcgltf_material_index(m_asset.data(), material))
     }
 
+    /// The material it is drawn with in the `variant`th of `Asset::variant_name`'s
+    /// variants (`KHR_materials_variants`): `material`, where the file gives it none of its
+    /// own for that variant.
+    pub fn material_in(&self, variant: usize) -> Material? in self@asset {
+        let p = self.at()
+        for i in 0..p.mappings_count {
+            let mapping = unsafe {
+                &p.mappings[i]
+            }
+            if mapping.variant == variant && mapping.material != null {
+                return Material(m_asset, native::dzcgltf_material_index(m_asset.data(), mapping.material))
+            }
+        }
+        let material = p.material
+        if material == null {
+            return none
+        }
+        return Material(m_asset, native::dzcgltf_material_index(m_asset.data(), material))
+    }
+
     /// How its vertices make its shape.
     pub fn topology(&self) -> Topology {
         return switch self.at().type {

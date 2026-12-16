@@ -181,6 +181,221 @@ pub view struct Material {
     pub fn unlit(&self) -> bool {
         return self.at().unlit != 0
     }
+
+    /// Its texture of `kind`, any of glTF's or its extensions'; `none` for a material
+    /// without. `base_color_texture` and the others are this for glTF's own five.
+    pub fn texture(&self, kind: TextureKind) -> Texture? in self@asset {
+        if view_of(self.at(), kind).texture == null {
+            return none
+        }
+        return Texture(m_asset, m_index, kind)
+    }
+
+    /// Its clear coat (`KHR_materials_clearcoat`): a car's paint, a lacquer. `none` for a
+    /// material without. Blender's Coat.
+    pub fn clearcoat(&self) -> Clearcoat? {
+        let m = self.at()
+        if m.has_clearcoat == 0 {
+            return none
+        }
+        return Clearcoat{ factor: m.clearcoat.clearcoat_factor, roughness: m.clearcoat.clearcoat_roughness_factor }
+    }
+
+    /// How much light passes through it, from 0 to 1 (`KHR_materials_transmission`): glass,
+    /// water. `none` for a material without. Blender's Transmission.
+    pub fn transmission(&self) -> f32? {
+        let m = self.at()
+        if m.has_transmission == 0 {
+            return none
+        }
+        return m.transmission.transmission_factor
+    }
+
+    /// What light passing through it meets inside (`KHR_materials_volume`); `none` for a
+    /// material that is a thin surface, as glTF's are unless the file says.
+    pub fn volume(&self) -> Volume? {
+        let m = self.at()
+        if m.has_volume == 0 {
+            return none
+        }
+        let v = &m.volume
+        let mut distance: f32? = none
+        // cgltf's default is the largest float, which is no distance at all.
+        if v.attenuation_distance < 3.0e38 {
+            distance = v.attenuation_distance
+        }
+        return Volume{
+            thickness: v.thickness_factor,
+            attenuation_color: Vec3{ x: v.attenuation_color[0], y: v.attenuation_color[1], z: v.attenuation_color[2] },
+            attenuation_distance: distance,
+        }
+    }
+
+    /// Its index of refraction (`KHR_materials_ior`): 1.5 unless the file says, as glTF's
+    /// own materials are. Blender's IOR.
+    pub fn ior(&self) -> f32 {
+        let m = self.at()
+        if m.has_ior == 0 {
+            return 1.5
+        }
+        return m.ior.ior
+    }
+
+    /// How it reflects (`KHR_materials_specular`); `none` for a material that reflects as
+    /// glTF's own do. Blender's Specular IOR Level and Tint.
+    pub fn specular(&self) -> Specular? {
+        let m = self.at()
+        if m.has_specular == 0 {
+            return none
+        }
+        let s = &m.specular
+        return Specular{
+            factor: s.specular_factor,
+            color: Vec3{
+                x: s.specular_color_factor[0],
+                y: s.specular_color_factor[1],
+                z: s.specular_color_factor[2],
+            },
+        }
+    }
+
+    /// Its sheen (`KHR_materials_sheen`): velvet, cloth. `none` for a material without.
+    /// Blender's Sheen.
+    pub fn sheen(&self) -> Sheen? {
+        let m = self.at()
+        if m.has_sheen == 0 {
+            return none
+        }
+        let s = &m.sheen
+        return Sheen{
+            color: Vec3{ x: s.sheen_color_factor[0], y: s.sheen_color_factor[1], z: s.sheen_color_factor[2] },
+            roughness: s.sheen_roughness_factor,
+        }
+    }
+
+    /// Its iridescence (`KHR_materials_iridescence`): a soap bubble, an oil film. `none`
+    /// for a material without. Blender's Thin Film.
+    pub fn iridescence(&self) -> Iridescence? {
+        let m = self.at()
+        if m.has_iridescence == 0 {
+            return none
+        }
+        let i = &m.iridescence
+        return Iridescence{
+            factor: i.iridescence_factor,
+            ior: i.iridescence_ior,
+            thickness_min: i.iridescence_thickness_min,
+            thickness_max: i.iridescence_thickness_max,
+        }
+    }
+
+    /// Its anisotropy (`KHR_materials_anisotropy`): brushed metal, hair. `none` for a
+    /// material without. Blender's Anisotropic.
+    pub fn anisotropy(&self) -> Anisotropy? {
+        let m = self.at()
+        if m.has_anisotropy == 0 {
+            return none
+        }
+        return Anisotropy{ strength: m.anisotropy.anisotropy_strength, rotation: m.anisotropy.anisotropy_rotation }
+    }
+
+    /// How much light passing through it spreads into colours (`KHR_materials_dispersion`):
+    /// a diamond. `none` for a material without.
+    pub fn dispersion(&self) -> f32? {
+        let m = self.at()
+        if m.has_dispersion == 0 {
+            return none
+        }
+        return m.dispersion.dispersion
+    }
+
+    /// How light passes through it scattered (`KHR_materials_diffuse_transmission`):
+    /// leaves, paper, wax. `none` for a material without.
+    pub fn diffuse_transmission(&self) -> DiffuseTransmission? {
+        let m = self.at()
+        if m.has_diffuse_transmission == 0 {
+            return none
+        }
+        let d = &m.diffuse_transmission
+        return DiffuseTransmission{
+            factor: d.diffuse_transmission_factor,
+            color: Vec3{
+                x: d.diffuse_transmission_color_factor[0],
+                y: d.diffuse_transmission_color_factor[1],
+                z: d.diffuse_transmission_color_factor[2],
+            },
+        }
+    }
+}
+
+/// A clear coat over a material: `Material::clearcoat`. Its textures are
+/// `TextureKind::Clearcoat`, `ClearcoatRoughness` and `ClearcoatNormal`.
+pub struct Clearcoat {
+    /// How much of it there is, from 0 to 1.
+    pub factor: f32 = 0
+    /// How rough it is, from 0, a mirror, to 1.
+    pub roughness: f32 = 0
+}
+
+/// What light passing through a material meets inside: `Material::volume`. Its texture is
+/// `TextureKind::Thickness`.
+pub struct Volume {
+    /// How thick it is, in the mesh's own units: 0 for a thin surface.
+    pub thickness: f32 = 0
+    /// The colour white light becomes after `attenuation_distance` inside it.
+    pub attenuation_color: Vec3 = Vec3{ x: 1, y: 1, z: 1 }
+    /// How far light goes inside it to become `attenuation_color`; `none` for light that
+    /// keeps its colour however far it goes.
+    pub attenuation_distance: f32? = none
+}
+
+/// How a material reflects: `Material::specular`. Its textures are `TextureKind::Specular`
+/// and `SpecularColor`.
+pub struct Specular {
+    /// How strongly, from 0 to 1.
+    pub factor: f32 = 1
+    /// The colour it reflects, linear RGB.
+    pub color: Vec3 = Vec3{ x: 1, y: 1, z: 1 }
+}
+
+/// A material's sheen: `Material::sheen`. Its textures are `TextureKind::SheenColor` and
+/// `SheenRoughness`.
+pub struct Sheen {
+    /// Its colour, linear RGB: black for none.
+    pub color: Vec3 = Vec3{}
+    /// How rough it is, from 0 to 1.
+    pub roughness: f32 = 0
+}
+
+/// A material's iridescent film: `Material::iridescence`. Its textures are
+/// `TextureKind::Iridescence` and `IridescenceThickness`.
+pub struct Iridescence {
+    /// How much of it there is, from 0 to 1.
+    pub factor: f32 = 0
+    /// The film's index of refraction.
+    pub ior: f32 = 1.3
+    /// How thin the film is where its thickness texture is black, in nanometres.
+    pub thickness_min: f32 = 100
+    /// How thick the film is where its thickness texture is white, or everywhere without
+    /// one, in nanometres.
+    pub thickness_max: f32 = 400
+}
+
+/// A material's anisotropy: `Material::anisotropy`. Its texture is `TextureKind::Anisotropy`.
+pub struct Anisotropy {
+    /// How strong it is, from 0 to 1.
+    pub strength: f32 = 0
+    /// Which way it runs, in radians counter-clockwise from the tangent.
+    pub rotation: f32 = 0
+}
+
+/// How light passes through a material scattered: `Material::diffuse_transmission`. Its
+/// textures are `TextureKind::DiffuseTransmission` and `DiffuseTransmissionColor`.
+pub struct DiffuseTransmission {
+    /// How much of the light, from 0 to 1.
+    pub factor: f32 = 0
+    /// The colour it takes, linear RGB.
+    pub color: Vec3 = Vec3{ x: 1, y: 1, z: 1 }
 }
 
 /// An image of the asset, which its materials draw: held in a `.glb`, `bytes`, or a file

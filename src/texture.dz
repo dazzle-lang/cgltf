@@ -53,41 +53,30 @@ pub view struct Texture {
     m_asset: &Asset
     /// Whose it is, by its index, and which of its textures.
     m_material: usize
-    m_slot:     TextureSlot
+    m_kind:     TextureKind
 
     tie @asset = m_asset
 
-    pub(module) Texture(asset: &Asset into @asset, material: usize, slot: TextureSlot) {
+    pub(module) Texture(asset: &Asset into @asset, material: usize, kind: TextureKind) {
         m_asset = asset
         m_material = material
-        m_slot = slot
+        m_kind = kind
     }
 
     /// cgltf's view of it, in the material.
-    fn at(&self) -> &native::cgltf_texture_view in self@asset {
+    fn at(&self) -> &native::cgltf_texture_view in self@asset@* {
         unsafe {
-            return switch m_slot {
-                case BaseColor {
-                    &m_asset.data().materials[m_material].pbr_metallic_roughness.base_color_texture
-                }
-                case MetallicRoughness {
-                    &m_asset.data().materials[m_material].pbr_metallic_roughness.metallic_roughness_texture
-                }
-                case Normal {
-                    &m_asset.data().materials[m_material].normal_texture
-                }
-                case Occlusion {
-                    &m_asset.data().materials[m_material].occlusion_texture
-                }
-                case Emissive {
-                    &m_asset.data().materials[m_material].emissive_texture
-                }
-            }
+            return view_of(&m_asset.data().materials[m_material], m_kind)
         }
     }
 
+    /// Which of its material's textures it is.
+    pub fn kind(&self) -> TextureKind {
+        return m_kind
+    }
+
     /// cgltf's texture, which a view in a material that has one is never without.
-    fn texture(&self) -> &native::cgltf_texture in self@asset {
+    fn texture(&self) -> &native::cgltf_texture in self@asset@* {
         unsafe {
             return &self.at().texture[0]
         }
@@ -189,7 +178,7 @@ pub view struct Texture {
 
     /// cgltf's sampler; `none` for the default, which repeats and leaves filtering to the
     /// program.
-    fn sampler(&self) -> (&native::cgltf_sampler)? in self@asset {
+    fn sampler(&self) -> (&native::cgltf_sampler)? in self@asset@* {
         let s = self.texture().sampler
         if s == null {
             return none
@@ -200,13 +189,115 @@ pub view struct Texture {
     }
 }
 
-/// Which of a material's textures a `Texture` is.
-pub(module) enum TextureSlot {
+/// Which of a material's textures: `material.texture(.Normal)`. The first five are glTF's
+/// own; the rest are its extensions', each the image of what `Material`'s method of the same
+/// name gives as a number.
+pub enum TextureKind {
+    /// Its colour: `Material::base_color`'s.
     BaseColor
+    /// Its metal in blue and its roughness in green.
     MetallicRoughness
+    /// Its normal map, whose `scale` its x and y are multiplied by.
     Normal
+    /// Its ambient occlusion, in red, whose `scale` is its strength.
     Occlusion
+    /// The light it gives off.
     Emissive
+    /// How much of a clear coat it has, in red (`KHR_materials_clearcoat`).
+    Clearcoat
+    /// How rough its clear coat is, in green.
+    ClearcoatRoughness
+    /// Its clear coat's normal map.
+    ClearcoatNormal
+    /// How much light passes through it, in red (`KHR_materials_transmission`).
+    Transmission
+    /// How thick it is, in green (`KHR_materials_volume`).
+    Thickness
+    /// How strongly it reflects, in alpha (`KHR_materials_specular`).
+    Specular
+    /// The colour it reflects, in RGB.
+    SpecularColor
+    /// Its sheen's colour, in RGB (`KHR_materials_sheen`): velvet, cloth.
+    SheenColor
+    /// How rough its sheen is, in alpha.
+    SheenRoughness
+    /// How iridescent it is, in red (`KHR_materials_iridescence`).
+    Iridescence
+    /// How thick its iridescent film is, in green.
+    IridescenceThickness
+    /// The direction and strength of its anisotropy (`KHR_materials_anisotropy`).
+    Anisotropy
+    /// How much light passes through it scattered, in alpha
+    /// (`KHR_materials_diffuse_transmission`).
+    DiffuseTransmission
+    /// The colour of the light that passes through it scattered, in RGB.
+    DiffuseTransmissionColor
+}
+
+/// cgltf's view of the material's texture of this kind, which may have no texture.
+pub(module) fn view_of(
+    m: &native::cgltf_material,
+    kind: TextureKind
+) -> &native::cgltf_texture_view in m@* {
+    return switch kind {
+        case BaseColor {
+            &m.pbr_metallic_roughness.base_color_texture
+        }
+        case MetallicRoughness {
+            &m.pbr_metallic_roughness.metallic_roughness_texture
+        }
+        case Normal {
+            &m.normal_texture
+        }
+        case Occlusion {
+            &m.occlusion_texture
+        }
+        case Emissive {
+            &m.emissive_texture
+        }
+        case Clearcoat {
+            &m.clearcoat.clearcoat_texture
+        }
+        case ClearcoatRoughness {
+            &m.clearcoat.clearcoat_roughness_texture
+        }
+        case ClearcoatNormal {
+            &m.clearcoat.clearcoat_normal_texture
+        }
+        case Transmission {
+            &m.transmission.transmission_texture
+        }
+        case Thickness {
+            &m.volume.thickness_texture
+        }
+        case Specular {
+            &m.specular.specular_texture
+        }
+        case SpecularColor {
+            &m.specular.specular_color_texture
+        }
+        case SheenColor {
+            &m.sheen.sheen_color_texture
+        }
+        case SheenRoughness {
+            &m.sheen.sheen_roughness_texture
+        }
+        case Iridescence {
+            &m.iridescence.iridescence_texture
+        }
+        case IridescenceThickness {
+            &m.iridescence.iridescence_thickness_texture
+        }
+        case Anisotropy {
+            &m.anisotropy.anisotropy_texture
+        }
+        case DiffuseTransmission {
+            &m.diffuse_transmission.diffuse_transmission_texture
+        }
+        case DiffuseTransmissionColor {
+            &m.diffuse_transmission.diffuse_transmission_color_texture
+        }
+    }
 }
 
 /// The image a texture draws, by its index: its PNG or JPEG, else its WebP, else its KTX2.

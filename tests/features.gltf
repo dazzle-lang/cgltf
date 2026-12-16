@@ -9,7 +9,8 @@
    "name": "Features",
    "nodes": [
     0,
-    1
+    1,
+    2
    ]
   }
  ],
@@ -30,6 +31,35 @@
     0,
     50,
     0
+   ]
+  },
+  {
+   "name": "Car",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Body",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0
+     },
+     "material": 2,
+     "extensions": {
+      "KHR_materials_variants": {
+       "mappings": [
+        {
+         "material": 3,
+         "variants": [
+          1
+         ]
+        }
+       ]
+      }
+     }
+    }
    ]
   }
  ],
@@ -68,8 +98,30 @@
  ],
  "extensionsUsed": [
   "KHR_texture_transform",
-  "EXT_texture_webp"
+  "EXT_texture_webp",
+  "KHR_materials_variants",
+  "KHR_materials_clearcoat",
+  "KHR_materials_transmission",
+  "KHR_materials_volume",
+  "KHR_materials_ior",
+  "KHR_materials_specular",
+  "KHR_materials_sheen",
+  "KHR_materials_iridescence",
+  "KHR_materials_anisotropy",
+  "KHR_materials_dispersion"
  ],
+ "extensions": {
+  "KHR_materials_variants": {
+   "variants": [
+    {
+     "name": "Day"
+    },
+    {
+     "name": "Night"
+    }
+   ]
+  }
+ },
  "materials": [
   {
    "name": "Tiled",
@@ -105,6 +157,71 @@
   },
   {
    "name": "Plain"
+  },
+  {
+   "name": "Lacquer",
+   "extensions": {
+    "KHR_materials_clearcoat": {
+     "clearcoatFactor": 0.75,
+     "clearcoatRoughnessFactor": 0.125,
+     "clearcoatNormalTexture": {
+      "index": 0
+     }
+    },
+    "KHR_materials_transmission": {
+     "transmissionFactor": 0.5
+    },
+    "KHR_materials_volume": {
+     "thicknessFactor": 2,
+     "attenuationDistance": 3,
+     "attenuationColor": [
+      1,
+      0.5,
+      0.25
+     ]
+    },
+    "KHR_materials_ior": {
+     "ior": 1.45
+    },
+    "KHR_materials_specular": {
+     "specularFactor": 0.5,
+     "specularColorFactor": [
+      1,
+      0.75,
+      0.5
+     ]
+    },
+    "KHR_materials_sheen": {
+     "sheenColorFactor": [
+      0.25,
+      0.5,
+      1
+     ],
+     "sheenRoughnessFactor": 0.625
+    },
+    "KHR_materials_iridescence": {
+     "iridescenceFactor": 1,
+     "iridescenceThicknessMaximum": 500
+    },
+    "KHR_materials_anisotropy": {
+     "anisotropyStrength": 0.5,
+     "anisotropyRotation": 1.5
+    },
+    "KHR_materials_dispersion": {
+     "dispersion": 0.25
+    }
+   }
+  },
+  {
+   "name": "Blue",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0,
+     0,
+     1,
+     1
+    ]
+   }
   }
  ],
  "textures": [
@@ -132,12 +249,12 @@
  "images": [
   {
    "name": "bricks",
-   "bufferView": 0,
+   "bufferView": 1,
    "mimeType": "image/png"
   },
   {
    "name": "bumps",
-   "bufferView": 1,
+   "bufferView": 2,
    "mimeType": "image/webp"
   }
  ],
@@ -145,19 +262,42 @@
   {
    "buffer": 0,
    "byteOffset": 0,
+   "byteLength": 36,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 36,
    "byteLength": 74
   },
   {
    "buffer": 0,
-   "byteOffset": 76,
+   "byteOffset": 112,
    "byteLength": 12
   }
  ],
- "accessors": [],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3",
+   "min": [
+    0,
+    0,
+    0
+   ],
+   "max": [
+    1,
+    1,
+    0
+   ]
+  }
+ ],
  "buffers": [
   {
-   "byteLength": 88,
-   "uri": "data:application/octet-stream;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGNocFD4D8IMMAYAQLQHfcG590wAAAAASUVORK5CYIIAAFJJRkYEAAAAV0VCUA=="
+   "byteLength": 124,
+   "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAiVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGNocFD4D8IMMAYAQLQHfcG590wAAAAASUVORK5CYIIAAFJJRkYEAAAAV0VCUA=="
   }
  ]
 }

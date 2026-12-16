@@ -247,6 +247,32 @@ impl Asset {
         return none
     }
 
+    /// How many material variants the file names (`KHR_materials_variants`): a car's
+    /// colours, a level's seasons. `Primitive::material_in` is a primitive's in each.
+    pub fn variant_count(&self) -> usize {
+        return self.d().variants_count
+    }
+
+    /// The `index`th variant's name.
+    pub fn variant_name(&self, index: usize) -> &str in self@* {
+        if index >= self.variant_count() {
+            panic!("the asset has no such variant")
+        }
+        unsafe {
+            return self.text(m.variants[index].name)
+        }
+    }
+
+    /// The index of the first variant named `name`; `none` if there is none.
+    pub fn find_variant(&self, name: &str) -> usize? {
+        for i in 0..self.variant_count() {
+            if self.variant_name(i) == name {
+                return i
+            }
+        }
+        return none
+    }
+
     /// How many images the file holds or names.
     pub fn image_count(&self) -> usize {
         return self.d().images_count
@@ -359,6 +385,10 @@ impl Asset {
             for i in 0..m.materials_count {
                 settle_name(m.materials[i].name)
                 settle(m.materials[i].extras.data)
+            }
+            for i in 0..m.variants_count {
+                settle_name(m.variants[i].name)
+                settle(m.variants[i].extras.data)
             }
             for i in 0..m.textures_count {
                 settle_name(m.textures[i].name)

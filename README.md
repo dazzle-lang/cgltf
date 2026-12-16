@@ -47,12 +47,12 @@ load of the same file:
 
 | | |
 |---|---|
-| `Asset` | `load`, `default_scene`, `generator`, `extras`; of each kind, scenes, nodes, meshes, materials, lights, cameras and images, one by its index (`mesh(i)`), all of them (`meshes()`), the first of a name (`find_mesh`) and how many (`mesh_count`) |
+| `Asset` | `load`, `default_scene`, `generator`, `extras`; of each kind, scenes, nodes, meshes, materials, lights, cameras and images, one by its index (`mesh(i)`), all of them (`meshes()`), the first of a name (`find_mesh`) and how many (`mesh_count`); the material variants, `variant_count`, `variant_name`, `find_variant` (`KHR_materials_variants`) |
 | `Scene` | `name`, `nodes` (its top), `all_nodes` (its whole tree), `extras` |
 | `Node` | `name`, `parent`, `children`, `descendants`, `find_child`, `translation`, `rotation`, `scale`, `local_transform`, `world_transform`, `world_position`, `world_rotation`, `world_scale`, `mesh`, `light`, `camera`, `extras`, `index` |
 | `Mesh` | `name`, `primitives`, `bounds`, `nodes` (those that draw it), `extras` |
-| `Primitive` | `positions`, `normals`, `tangents`, `texcoords`, `colors`, `indices`, `vertex_count`, `topology`, `bounds`, `material` |
-| `Material` | `name`, `base_color`, `metallic`, `roughness`, `emissive`, `alpha_mode`, `alpha_cutoff`, `double_sided`, `unlit`, and the texture of each, `base_color_texture`, `metallic_roughness_texture`, `normal_texture`, `occlusion_texture`, `emissive_texture`, or its image alone, `base_color_image` and the rest |
+| `Primitive` | `positions`, `normals`, `tangents`, `texcoords`, `colors`, `indices`, `vertex_count`, `topology`, `bounds`, `material`, `material_in` (a variant's) |
+| `Material` | `name`, `base_color`, `metallic`, `roughness`, `emissive`, `alpha_mode`, `alpha_cutoff`, `double_sided`, `unlit`, and the texture of each, `base_color_texture`, `metallic_roughness_texture`, `normal_texture`, `occlusion_texture`, `emissive_texture`, or its image alone, `base_color_image` and the rest; the extensions' `clearcoat`, `transmission`, `volume`, `ior`, `specular`, `sheen`, `iridescence`, `anisotropy`, `dispersion` and `diffuse_transmission`, and any texture, theirs too, by its `TextureKind`: `texture(.ClearcoatNormal)` |
 | `Texture` | `image` (its PNG or JPEG, else its WebP or KTX2), `webp_image`, `basisu_image`, `texcoord` (which UV map), `transform` (`KHR_texture_transform`, with `apply`), `scale` (a normal map's scale, an occlusion map's strength), `mag_filter`, `min_filter`, `wrap_u`, `wrap_v`, `name`, `extras` |
 | `Image` | `name`, `mime_type`, `bytes` (what a `.glb` holds), `uri` and `path` (a file beside a `.gltf`) |
 | `Light` | `name`, `kind`, `color`, `intensity`, `range`, `cone` (`KHR_lights_punctual`) |
@@ -91,9 +91,9 @@ and `tests/blender/level.gltf`.
 
 ## What is not bound yet
 
-Animations, skins and morph targets; the material extensions past
-`KHR_materials_emissive_strength` and `KHR_materials_unlit`, such as clearcoat and
-transmission; and an image the file holds as a `data:` URI, which Blender does not write.
+Animations, skins and morph targets; the old `KHR_materials_pbrSpecularGlossiness`, which
+`KHR_materials_specular` replaced; and an image the file holds as a `data:` URI, which
+Blender does not write.
 A program that needs them can still read the file with this module and its animations
 with raylib's `rl::ModelAnimations::load`.
 

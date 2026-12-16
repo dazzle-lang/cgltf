@@ -44,6 +44,59 @@ fn a_texture_has_its_image_sampler_and_uv_map() {
     })
 }
 
+fn about3(a: Vec3, b: Vec3) -> bool {
+    return about(a.x, b.x) && about(a.y, b.y) && about(a.z, b.z)
+}
+
+#[test]
+fn each_material_extension_is_read() {
+    each_feature(fn(a) {
+        let m = a.find_material("Lacquer") or panic!("no material")
+        let coat = m.clearcoat() or panic!("no clearcoat")
+        assert(coat.factor == 0.75 && coat.roughness == 0.125)
+        let coat_normal = m.texture(.ClearcoatNormal) or panic!("no texture")
+        assert(coat_normal.kind() == TextureKind::ClearcoatNormal && coat_normal.name() == "bricks")
+        assert(m.texture(.Clearcoat) == none && m.texture(.BaseColor) == none)
+        assert(m.transmission() == 0.5 && about(m.ior(), 1.45) && m.dispersion() == 0.25)
+        let volume = m.volume() or panic!("no volume")
+        assert(volume.thickness == 2.0 && volume.attenuation_distance == 3.0)
+        assert(about3(volume.attenuation_color, Vec3{ x: 1.0, y: 0.5, z: 0.25 }))
+        let specular = m.specular() or panic!("no specular")
+        assert(specular.factor == 0.5 && about3(specular.color, Vec3{ x: 1.0, y: 0.75, z: 0.5 }))
+        let sheen = m.sheen() or panic!("no sheen")
+        assert(sheen.roughness == 0.625 && about3(sheen.color, Vec3{ x: 0.25, y: 0.5, z: 1.0 }))
+        // Its defaults where the file gives none: an ior of 1.3, from 100 nanometres.
+        let film = m.iridescence() or panic!("no iridescence")
+        assert(film.factor == 1.0 && about(film.ior, 1.3) && film.thickness_min == 100.0)
+        assert(film.thickness_max == 500.0)
+        let grain = m.anisotropy() or panic!("no anisotropy")
+        assert(grain.strength == 0.5 && grain.rotation == 1.5)
+        assert(m.diffuse_transmission() == none)
+        // A material of none.
+        let plain = a.find_material("Plain") or panic!("no material")
+        assert(plain.clearcoat() == none && plain.transmission() == none && plain.volume() == none)
+        assert(plain.ior() == 1.5 && plain.specular() == none && plain.sheen() == none)
+        assert(plain.iridescence() == none && plain.anisotropy() == none)
+        assert(plain.dispersion() == none)
+    })
+}
+
+#[test]
+fn a_primitive_has_a_material_in_each_variant() {
+    each_feature(fn(a) {
+        assert(a.variant_count() == 2 && a.variant_name(0) == "Day")
+        let night = a.find_variant("Night") or panic!("no variant")
+        assert(night == 1 && a.find_variant("Dusk") == none)
+        let car = a.find_node("Car") or panic!("no car")
+        let p = (car.mesh() or panic!("no mesh")).primitive(0)
+        let painted = p.material() or panic!("no material")
+        let by_night = p.material_in(night) or panic!("no material")
+        let by_day = p.material_in(0) or panic!("no material")
+        assert(painted.name() == "Lacquer" && by_night.name() == "Blue")
+        assert(by_day.name() == "Lacquer")
+    })
+}
+
 #[test]
 fn a_normal_map_may_be_a_webp_alone() {
     each_feature(fn(a) {
