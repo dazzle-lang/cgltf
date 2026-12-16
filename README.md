@@ -66,7 +66,9 @@ load of the same file:
 Vectors and matrices are `std`'s, `Vec3`, `Quat` and `Mat4`, so the module depends on no
 engine. `rl::Vector3::from_vec3` and `rl::Matrix::from_mat4` hand them to raylib, and
 [`examples/viewer`](examples/viewer/src/main.dz) draws a scene with it, each object a model
-of its own. A primitive's arrays are copied out of the file: every kind of number glTF
+of its own, painted with its base colour texture: its image's bytes, or its file, handed to
+`rl::Image::load_from_memory` or `rl::Image::load`, read at the UV map the texture names
+and moved as its `KHR_texture_transform` says. A primitive's arrays are copied out of the file: every kind of number glTF
 allows, normalized or sparse, is read as floats, and indices as `u32`. Images are not
 decoded: their bytes, or their file, are for the program's image library.
 
