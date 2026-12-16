@@ -291,6 +291,32 @@ impl Asset {
         return none
     }
 
+    /// How many skins the file holds.
+    pub fn skin_count(&self) -> usize {
+        return self.d().skins_count
+    }
+
+    /// The `index`th skin.
+    pub fn skin(&self, index: usize) -> Skin in self {
+        return Skin(&self, index)
+    }
+
+    /// Every skin of the file, in the file's order.
+    pub fn skins(&self) -> Skins in self {
+        return Skins(&self)
+    }
+
+    /// The first skin named `name`: the name of a Blender armature object.
+    pub fn find_skin(&self, name: &str) -> Skin? in self {
+        for i in 0..self.skin_count() {
+            let skin = Skin(&self, i)
+            if skin.name() == name {
+                return skin
+            }
+        }
+        return none
+    }
+
     /// How many material variants the file names (`KHR_materials_variants`): a car's
     /// colours, a level's seasons. `Primitive::material_in` is a primitive's in each.
     pub fn variant_count(&self) -> usize {
@@ -477,6 +503,10 @@ impl Asset {
             for i in 0..m.materials_count {
                 settle_name(m.materials[i].name)
                 settle(m.materials[i].extras.data)
+            }
+            for i in 0..m.skins_count {
+                settle_name(m.skins[i].name)
+                settle(m.skins[i].extras.data)
             }
             for i in 0..m.variants_count {
                 settle_name(m.variants[i].name)

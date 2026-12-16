@@ -55,6 +55,121 @@ fn blenders_shape_keys_are_morph_targets_by_name() {
     }
 }
 
+fn near_rig3(a: Vec3, b: Vec3) -> bool {
+    return near_rig(a.x, b.x) && near_rig(a.y, b.y) && near_rig(a.z, b.z)
+}
+
+fn near_identity(m: Mat4) -> bool {
+    let i = Mat4::identity()
+    for c in 0..4 {
+        let a = m.cols[c]
+        let b = i.cols[c]
+        if !near_rig(a.x, b.x) || !near_rig(a.y, b.y) || !near_rig(a.z, b.z) || !near_rig(a.w, b.w) {
+            return false
+        }
+    }
+    return true
+}
+
+#[test]
+fn blenders_armature_is_a_skin_of_its_bones() {
+    let a = rig()
+    assert(a.skin_count() == 1 && a.skins().len() == 1)
+    let body = a.find_node("Body") or panic!("no body")
+    let skin = body.skin() or panic!("no skin")
+    assert(skin.name() == "Rig" && skin.joint_count() == 2 && skin.skeleton() == none)
+    assert(skin.joint(0).name() == "Root" && skin.joint(1).name() == "Arm")
+    assert(skin.find_joint("Arm") == 1 && skin.find_joint("Leg") == none)
+    let arm = a.find_skin("Rig") or panic!("no skin")
+    let head = a.find_node("Head") or panic!("no head")
+    assert(arm.index() == skin.index() && head.skin() == none)
+    let mut names = List<String>()
+    for joint in skin.joints() {
+        names.push(String(joint.name()))
+    }
+    assert(names.len() == 2 && names[1].as_str() == "Arm")
+    // The arm's bone starts a unit up, so its inverse bind matrix takes a unit down.
+    let ibms = skin.inverse_bind_matrices()
+    assert(ibms.len() == 2 && near_identity(ibms[0]))
+    assert(near_rig3(ibms[1].cols[3].xyz(), Vec3{ x: 0.0, y: -1.0, z: 0.0 }))
+}
+
+#[test]
+fn a_vertex_follows_its_joints_by_their_weights() {
+    let a = rig()
+    let body = a.find_node("Body") or panic!("no body")
+    let p = (body.mesh() or panic!("no mesh")).primitive(0)
+    let positions = p.positions()
+    let joints = p.joints()
+    let weights = p.joint_weights()
+    assert(joints.len() == positions.len() && weights.len() == positions.len())
+    assert(p.joints(1).len() == 0)
+    // The bottom ring follows the root, the top the arm, the middle each by half.
+    for i in 0..positions.len() {
+        let j = joints[i]
+        let w = [weights[i].x, weights[i].y, weights[i].z, weights[i].w]
+        let mut on_arm: f32 = 0.0
+        let mut total: f32 = 0.0
+        for k in 0..4 {
+            total += w[k]
+            if j[k] == 1 {
+                on_arm += w[k]
+            }
+        }
+        assert(near_rig(total, 1.0))
+        let y = positions[i].y
+        if near_rig(y, 0.0) {
+            assert(near_rig(on_arm, 0.0))
+        } else if near_rig(y, 1.0) {
+            assert(near_rig(on_arm, 0.5))
+        } else {
+            assert(near_rig(y, 2.0) && near_rig(on_arm, 1.0))
+        }
+    }
+}
+
+#[test]
+fn a_skinned_mesh_is_posed_by_its_joints() {
+    let a = rig()
+    let body = a.find_node("Body") or panic!("no body")
+    let skin = body.skin() or panic!("no skin")
+    let p = (body.mesh() or panic!("no mesh")).primitive(0)
+    let positions = p.positions()
+    // At rest each joint's matrix is the identity, and the mesh is as it is.
+    let rest = skin.joint_matrices(&body)
+    assert(rest.len() == 2 && near_identity(rest[0]) && near_identity(rest[1]))
+    let same = p.skinned_positions(rest[..])
+    for i in 0..positions.len() {
+        assert(near_rig3(same[i], positions[i]))
+    }
+    // The arm turned a quarter around x at its root, a unit up: the top ring, the arm's,
+    // swings from (x, 2, z) to (x, 1 - z, 1), and the middle, on the pivot and half its,
+    // halfway from (x, 1, z) to (x, 1 - z, 0).
+    let up = Vec3{ x: 0.0, y: 1.0, z: 0.0 }
+    let turn = Mat4::translation(up) * Mat4::rotation(Vec3{ x: 1.0, y: 0.0, z: 0.0 }, 1.5707964) * Mat4::translation(up * -1.0)
+    let mut bent = List<Mat4>()
+    bent.push(Mat4::identity())
+    bent.push(turn)
+    let posed = p.skinned_positions(bent[..])
+    let mut swung: usize = 0
+    for i in 0..positions.len() {
+        let v = positions[i]
+        if near_rig(v.y, 2.0) {
+            assert(near_rig3(posed[i], Vec3{ x: v.x, y: 1.0 - v.z, z: 1.0 }))
+            swung += 1
+        } else if near_rig(v.y, 1.0) {
+            assert(near_rig3(posed[i], Vec3{ x: v.x, y: 1.0 - v.z * 0.5, z: v.z * 0.5 }))
+        } else {
+            assert(near_rig3(posed[i], v))
+        }
+    }
+    assert(swung > 0)
+    // Normals turn, and stay of length 1.
+    for n in p.skinned_normals(bent[..]) {
+        assert(near_rig(n.length(), 1.0))
+    }
+}
+
 #[test]
 fn blenders_camera_is_a_camera() {
     let a = rig()

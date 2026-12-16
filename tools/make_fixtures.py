@@ -185,6 +185,8 @@ features = {
                   "NORMAL": fbuf.floats([(1, 0, -1), (0, 0, 0), (0, 0, 0)], "VEC3")},
                  {"POSITION": fbuf.floats([(0, 0, 0), (2, 0, 0), (0, 0, 0)], "VEC3")},
              ]}]}],
+    # A skin as Blender writes none: its skeleton named, and no inverse bind matrices.
+    "skins": [{"name": "Bare", "joints": [3, 4], "skeleton": 3, "extras": {"rig": "test"}}],
     "cameras": [
         {"name": "Lens", "type": "perspective", "extras": {"lens": 50},
          "perspective": {"yfov": 0.75, "aspectRatio": 1.5, "znear": 0.1, "zfar": 100}},

@@ -207,6 +207,24 @@ fn a_shape_key_moves_vertices_by_its_weight() {
 }
 
 #[test]
+fn a_skin_may_name_its_skeleton_and_no_bind_matrices() {
+    each_feature(fn(a) {
+        let bare = a.find_skin("Bare") or panic!("no skin")
+        assert(a.find_skin("Rig") == none && bare.joint_count() == 2)
+        let top = bare.skeleton() or panic!("no skeleton")
+        assert(top.name() == "Blob" && bare.find_joint("Blob.001") == 1)
+        let rig = bare.extras().text("rig") or panic!("no rig")
+        assert(rig.as_str() == "test")
+        let ibms = bare.inverse_bind_matrices()
+        assert(ibms.len() == 2 && ibms[1] == Mat4::identity())
+        // No node draws a mesh of it.
+        for node in a.nodes() {
+            assert(node.skin() == none)
+        }
+    })
+}
+
+#[test]
 fn a_normal_map_may_be_a_webp_alone() {
     each_feature(fn(a) {
         let tiled = a.find_material("Tiled") or panic!("no material")

@@ -503,6 +503,44 @@ pub view struct Primitive {
         return out
     }
 
+    /// Each vertex's four joints of the `set`th set, 0 the first, as indices into its
+    /// node's `Skin::joint`: a Blender vertex's four strongest groups. Empty for a primitive
+    /// without.
+    pub fn joints(&self, set: u32 = 0) -> List<[4]u32> {
+        let (values, width) = unpacked(self.accessor(.cgltf_attribute_type_joints, set as i32))
+        let mut out = List<[4]u32>()
+        let mut i: usize = 0
+        while width == 4 && i + 4 <= values.len() {
+            out.push([values[i] as u32, values[i + 1] as u32, values[i + 2] as u32, values[i + 3] as u32])
+            i += 4
+        }
+        return out
+    }
+
+    /// How much each vertex follows each of its four `joints` of the `set`th set, from 0 to
+    /// 1, which add to 1. Empty for a primitive without.
+    pub fn joint_weights(&self, set: u32 = 0) -> List<Vec4> {
+        return vec4s(self.accessor(.cgltf_attribute_type_weights, set as i32), 0.0)
+    }
+
+    /// Its positions as its skin's joints place them: each vertex moved by its joints'
+    /// matrices, `Skin::joint_matrices`, each by its weight. Of its first set of joints, as
+    /// Blender's exporter writes them. Its positions as they are for a primitive of no
+    /// joints.
+    pub fn skinned_positions(&self, joint_matrices: &[]Mat4) -> List<Vec3> {
+        return skinned(self.positions(), self.joints(), self.joint_weights(), joint_matrices, true)
+    }
+
+    /// Its normals as its skin's joints turn them, as `skinned_positions`, each made of
+    /// length 1 again.
+    pub fn skinned_normals(&self, joint_matrices: &[]Mat4) -> List<Vec3> {
+        let mut out = skinned(self.normals(), self.joints(), self.joint_weights(), joint_matrices, false)
+        for i in 0..out.len() {
+            out[i] = out[i].normalized()
+        }
+        return out
+    }
+
     /// Each vertex's position, in the mesh's own space.
     pub fn positions(&self) -> List<Vec3> {
         return vec3s(self.accessor(.cgltf_attribute_type_position, 0))
@@ -627,6 +665,50 @@ fn unpacked(acc: ^native::cgltf_accessor) -> (List<f32>, usize) {
     }
     native::dzcgltf_accessor_unpack_floats(acc, dest, n)
     return (out, width)
+}
+
+/// `vs` moved by their joints' matrices, each by its weight: points, or directions, which no
+/// translation moves. A vertex past the joints or weights given, or naming a joint past the
+/// matrices, is left where it is.
+fn skinned(
+    vs: List<Vec3>,
+    joints: List<[4]u32>,
+    weights: List<Vec4>,
+    matrices: &[]Mat4,
+    points: bool
+) -> List<Vec3> {
+    let mut out = List<Vec3>()
+    for i in 0..vs.len() {
+        let v = vs[i]
+        if i >= joints.len() || i >= weights.len() {
+            out.push(v)
+            continue
+        }
+        let j = joints[i]
+        let w = weights[i]
+        let ws = [w.x, w.y, w.z, w.w]
+        let mut moved = Vec3{}
+        let mut total: f32 = 0.0
+        for k in 0..4 {
+            let joint = j[k] as usize
+            if ws[k] == 0.0 || joint >= matrices.len {
+                continue
+            }
+            let m = matrices[joint]
+            if points {
+                moved = moved + m.transform_point(v) * ws[k]
+            } else {
+                moved = moved + m.transform_vector(v) * ws[k]
+            }
+            total += ws[k]
+        }
+        if total == 0.0 {
+            out.push(v)
+        } else {
+            out.push(moved * (1.0 / total))
+        }
+    }
+    return out
 }
 
 /// Each of `deltas` times `weight` added to `out`'s of the same index: as many as both have.

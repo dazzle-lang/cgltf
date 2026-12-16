@@ -116,6 +116,19 @@
    ]
   }
  ],
+ "skins": [
+  {
+   "name": "Bare",
+   "joints": [
+    3,
+    4
+   ],
+   "skeleton": 3,
+   "extras": {
+    "rig": "test"
+   }
+  }
+ ],
  "cameras": [
   {
    "name": "Lens",

@@ -1,0 +1,180 @@
+/// A skin of the asset: the joints a mesh's vertices follow, each a node, as a Blender
+/// armature's bones are its deforming bones. A node that draws a skinned mesh has it,
+/// `Node::skin`; each vertex names up to four of its joints, `Primitive::joints`, and how
+/// much it follows each, `Primitive::joint_weights`.
+pub view struct Skin {
+    m_asset: &Asset
+    m_index: usize
+
+    tie @asset = m_asset
+
+    pub(module) Skin(asset: &Asset into @asset, index: usize) {
+        m_asset = asset
+        if index >= asset.skin_count() {
+            panic!("the asset has no such skin")
+        }
+        m_index = index
+    }
+
+    /// cgltf's.
+    fn at(&self) -> &native::cgltf_skin in self@asset {
+        unsafe {
+            return &m_asset.data().skins[m_index]
+        }
+    }
+
+    /// Where the asset holds it, `Asset::skin`'s index.
+    pub fn index(&self) -> usize {
+        return m_index
+    }
+
+    /// Its name, the Blender armature object's; empty if it has none.
+    pub fn name(&self) -> &str in self@asset@* {
+        return m_asset.text(self.at().name)
+    }
+
+    /// Its custom properties.
+    pub fn extras(&self) -> Extras in self@asset@* {
+        return m_asset.extras_of(&self.at().extras)
+    }
+
+    /// How many joints it has.
+    pub fn joint_count(&self) -> usize {
+        return self.at().joints_count
+    }
+
+    /// The `index`th joint, as a vertex's `Primitive::joints` number it: a node, a Blender
+    /// bone of its name.
+    pub fn joint(&self, index: usize) -> Node in self@asset {
+        let s = self.at()
+        if index >= s.joints_count {
+            panic!("the skin has no such joint")
+        }
+        let joint = unsafe {
+            s.joints[index]
+        }
+        return Node(m_asset, native::dzcgltf_node_index(m_asset.data(), joint))
+    }
+
+    /// Its joints, in its order.
+    pub fn joints(&self) -> Nodes in self@asset {
+        let s = self.at()
+        let mut picked = List<usize>()
+        for i in 0..s.joints_count {
+            let joint = unsafe {
+                s.joints[i]
+            }
+            picked.push(native::dzcgltf_node_index(m_asset.data(), joint))
+        }
+        return Nodes(m_asset, .Picked{ nodes: picked })
+    }
+
+    /// The index of its joint of the node named `name`, as `Primitive::joints` numbers it:
+    /// `skin.find_joint("Arm")`. `none` for a skin without.
+    pub fn find_joint(&self, name: &str) -> usize? {
+        let s = self.at()
+        for i in 0..s.joints_count {
+            let joint = unsafe {
+                s.joints[i]
+            }
+            if m_asset.text(unsafe {
+                joint[0].name
+            }) == name {
+                return i
+            }
+        }
+        return none
+    }
+
+    /// The node its joints hang from, which the file may name: `none` where it does not,
+    /// as Blender's exporter does not.
+    pub fn skeleton(&self) -> Node? in self@asset {
+        let s = self.at().skeleton
+        if s == null {
+            return none
+        }
+        return Node(m_asset, native::dzcgltf_node_index(m_asset.data(), s))
+    }
+
+    /// Each joint's inverse bind matrix: what takes a vertex from the mesh's space into the
+    /// joint's, as the mesh was bound to it. The identity for each where the file gives
+    /// none.
+    pub fn inverse_bind_matrices(&self) -> List<Mat4> {
+        let s = self.at()
+        let mut out = List<Mat4>()
+        let (values, width) = unpacked(s.inverse_bind_matrices)
+        for i in 0..s.joints_count {
+            if width == 16 && (i + 1) * 16 <= values.len() {
+                // Sixteen floats, column by column, as a `Mat4` is.
+                let at = i * 16
+                out.push(Mat4{
+                    cols: [
+                        Vec4{ x: values[at], y: values[at + 1], z: values[at + 2], w: values[at + 3] },
+                        Vec4{ x: values[at + 4], y: values[at + 5], z: values[at + 6], w: values[at + 7] },
+                        Vec4{ x: values[at + 8], y: values[at + 9], z: values[at + 10], w: values[at + 11] },
+                        Vec4{ x: values[at + 12], y: values[at + 13], z: values[at + 14], w: values[at + 15] },
+                    ],
+                })
+            } else {
+                out.push(Mat4::identity())
+            }
+        }
+        return out
+    }
+
+    /// Each joint's matrix as the asset places its nodes, its rest pose, for `node`, the
+    /// node that draws the skinned mesh: `Primitive::skinned_positions`'s. A joint's is
+    /// the inverse of `node`'s world transform, times the joint's, times its inverse bind
+    /// matrix, as glTF skins a vertex: a mesh in its rest pose has the identity for each.
+    pub fn joint_matrices(&self, node: &Node) -> List<Mat4> {
+        let mut worlds = List<Mat4>()
+        for joint in self.joints() {
+            worlds.push(joint.world_transform())
+        }
+        return self.joint_matrices_of(worlds, node.world_transform())
+    }
+
+    /// Each joint's matrix, of each joint's world transform and the skinned node's.
+    pub(module) fn joint_matrices_of(&self, worlds: List<Mat4>, node_world: Mat4) -> List<Mat4> {
+        let to_mesh = node_world.inverse() or Mat4::identity()
+        let ibms = self.inverse_bind_matrices()
+        let mut out = List<Mat4>()
+        for i in 0..worlds.len() {
+            out.push(to_mesh * worlds[i] * ibms[i])
+        }
+        return out
+    }
+}
+
+/// Steps through the asset's skins: `for skin in asset.skins()`.
+pub view struct Skins {
+    m_asset: &Asset
+    m_at:    usize = 0
+
+    tie @asset = m_asset
+
+    pub(module) Skins(asset: &Asset into @asset) {
+        m_asset = asset
+    }
+
+    /// How many there are, those stepped through already among them.
+    pub fn len(&self) -> usize {
+        return m_asset.skin_count()
+    }
+}
+
+impl Iterate for Skins {
+    type Item = Skin
+
+    fn valid(&self) -> bool {
+        return m_at < m_asset.skin_count()
+    }
+
+    fn get(&mut self) -> Skin in self@asset {
+        return Skin(m_asset, m_at)
+    }
+
+    fn advance(&mut self) {
+        m_at += 1
+    }
+}

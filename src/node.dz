@@ -193,6 +193,17 @@ pub view struct Node {
         return out
     }
 
+    /// The skin its mesh's vertices follow; `none` for a node that draws no skinned mesh. A
+    /// Blender object of an Armature modifier. glTF draws a skinned mesh where its joints
+    /// place it, whatever this node's own transform.
+    pub fn skin(&self) -> Skin? in self@asset {
+        let skin = self.at().skin
+        if skin == null {
+            return none
+        }
+        return Skin(m_asset, native::dzcgltf_skin_index(m_asset.data(), skin))
+    }
+
     /// The camera it looks through, down its -z; `none` for a node that is no camera.
     pub fn camera(&self) -> Camera? in self@asset {
         let camera = self.at().camera

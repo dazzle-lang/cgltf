@@ -49,12 +49,13 @@ load of the same file:
 |---|---|
 | `Asset` | `load`, `default_scene`, `generator`, `copyright`, `version`, `min_version`, `extensions_used`, `extensions_required`, `extras`; of each kind, scenes, nodes, meshes, materials, lights, cameras and images, one by its index (`mesh(i)`), all of them (`meshes()`), the first of a name (`find_mesh`) and how many (`mesh_count`); the material variants, `variant_count`, `variant_name`, `find_variant` (`KHR_materials_variants`) |
 | `Scene` | `name`, `nodes` (its top), `all_nodes` (its whole tree), `extras` |
-| `Node` | `name`, `parent`, `children`, `descendants`, `find_child`, `translation`, `rotation`, `scale`, `local_transform`, `world_transform`, `world_position`, `world_rotation`, `world_scale`, `mesh`, `weights` (its shape keys'), `light`, `camera`, `extras`, `index` |
+| `Node` | `name`, `parent`, `children`, `descendants`, `find_child`, `translation`, `rotation`, `scale`, `local_transform`, `world_transform`, `world_position`, `world_rotation`, `world_scale`, `mesh`, `weights` (its shape keys'), `skin`, `light`, `camera`, `extras`, `index` |
 | `Mesh` | `name`, `primitives`, `bounds`, `nodes` (those that draw it), its morph targets, Blender's shape keys: `target_count`, `target_name`, `find_target`, `weights`; `extras` |
-| `Primitive` | `positions`, `normals`, `tangents`, `texcoords`, `colors`, `indices`, `vertex_count`, `index_count`, `topology`, `bounds`, `material`, `material_in` (a variant's), `attribute_names` and `attribute` (any by its name, Blender's custom `_HEAT` among them, as `Floats`), `extras`; its morph targets, `target_positions`, `target_normals`, `target_tangents`, and itself with them blended in by weights, `morphed_positions` and `morphed_normals` |
+| `Primitive` | `positions`, `normals`, `tangents`, `texcoords`, `colors`, `indices`, `vertex_count`, `index_count`, `topology`, `bounds`, `material`, `material_in` (a variant's), `attribute_names` and `attribute` (any by its name, Blender's custom `_HEAT` among them, as `Floats`), `extras`; its morph targets, `target_positions`, `target_normals`, `target_tangents`, and itself with them blended in by weights, `morphed_positions` and `morphed_normals`; its skin's `joints` and `joint_weights`, and itself posed by its joints, `skinned_positions` and `skinned_normals` |
 | `Material` | `name`, `base_color`, `metallic`, `roughness`, `emissive`, `alpha_mode`, `alpha_cutoff`, `double_sided`, `unlit`, and the texture of each, `base_color_texture`, `metallic_roughness_texture`, `normal_texture`, `occlusion_texture`, `emissive_texture`, or its image alone, `base_color_image` and the rest; the extensions' `clearcoat`, `transmission`, `volume`, `ior`, `specular`, `sheen`, `iridescence`, `anisotropy`, `dispersion` and `diffuse_transmission`, and any texture, theirs too, by its `TextureKind`: `texture(.ClearcoatNormal)` |
 | `Texture` | `image` (its PNG or JPEG, else its WebP or KTX2), `webp_image`, `basisu_image`, `texcoord` (which UV map), `transform` (`KHR_texture_transform`, with `apply`), `scale` (a normal map's scale, an occlusion map's strength), `mag_filter`, `min_filter`, `wrap_u`, `wrap_v`, `name`, `extras` |
 | `Image` | `name`, `mime_type`, `bytes` (what a `.glb` or a `data:` URI holds), `uri` and `path` (a file beside a `.gltf`) |
+| `Skin` | `name`, `joint_count`, `joint`, `joints` (nodes, a Blender armature's bones), `find_joint`, `skeleton`, `inverse_bind_matrices`, `joint_matrices` (each joint's, as the asset places its nodes), `extras` |
 | `Light` | `name`, `kind`, `color`, `intensity`, `range`, `cone` (`KHR_lights_punctual`) |
 | `Camera` | `name`, `projection`, `yfov`, `aspect_ratio`, `magnification`, `znear`, `zfar`, `extras` |
 | `Extras` | `number`, `text`, `flag`, `numbers`, `object`, `has`, `keys`, `json` |
@@ -109,7 +110,7 @@ moves, shape keys among it, as `tests/rig.glb`, from Blender 5.2.
 
 ## What is not bound yet
 
-Animations and skins; and the old `KHR_materials_pbrSpecularGlossiness`,
+Animations; and the old `KHR_materials_pbrSpecularGlossiness`,
 which `KHR_materials_specular` replaced.
 A program that needs them can still read the file with this module and its animations
 with raylib's `rl::ModelAnimations::load`.
