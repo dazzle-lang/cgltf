@@ -72,11 +72,16 @@ library. What a method reads it copies, and what it copies has no field to write
 nothing looks like a way to change the asset: `material.clearcoat()`'s `factor()` is read.
 Counts, indices and a UV map's or a colour set's number are `usize`, as a `List`'s are.
 
-**With raylib.** `rl::Vector3::from_vec3` and `rl::Matrix::from_mat4` hand `std`'s vectors
-and matrices to raylib, and [`examples/viewer`](examples/viewer/src/main.dz) draws a scene
-with it, each object a model of its own, painted with its base colour texture: its image's
-bytes, or its file, handed to `rl::Image::load_from_memory` or `rl::Image::load`, read at
-the UV map the texture names and moved as its `KHR_texture_transform` says.
+**With raylib.** [`examples/raylib_model`](examples/raylib_model/src/raylib_model.dz) is a
+file to copy into a program that draws glTF with raylib, one function to a job: a
+primitive's positions, normals and UV map as raylib's vectors, its indices narrowed to
+raylib's 16 bits, its material's base colour, its node's world transform, and its base
+colour texture, from the image's bytes or its file, each image loaded once and kept until
+the program frees it, since a raylib model does not. What raylib cannot draw, a primitive
+past 65,536 vertices or of points or lines, and an image it cannot read, is an error that
+says why, never a crash. [`examples/viewer`](examples/viewer/src/main.dz) draws a level
+with a copy of it, and [`examples/shapekeys`](examples/shapekeys/src/main.dz) a head that
+talks.
 
 **Error handling.** `Asset::load` returns an `Error` whose `code` is a `GltfError`, so
 `e.code == gltf::GltfError::NotFound as u32` tells a missing file from a broken one. It

@@ -2,7 +2,8 @@
 // opens and closes as speech does, and its Blink key blinks every few seconds. The keys are
 // read from the file once, `Primitive::morph`; each frame `Morph::blend` works out the shape
 // of their weights in place, and only when they changed is it sent to the GPU,
-// `ModelMeshMut::set_vertices`.
+// `ModelMeshMut::set_vertices`. The models are made by `raylib_model.dz`, a copy of
+// `examples/raylib_model`'s.
 //
 // Space starts and stops the talking. Left and right choose a shape key, and up and down
 // move it, as a program would set a smile or a frown over the talking.
@@ -19,30 +20,23 @@ fn copy_to_rl(vs: &[]Vec3, out: &mut List<rl::Vector3>) kills out@items {
     }
 }
 
-/// A raylib model of a primitive, its shape as `morph` has it.
+/// `morph`'s shape, sent to `model`'s mesh on the GPU, through `vertices` and `normals`,
+/// which keep their memory from one frame to the next.
 #[main_thread]
-fn model_of(p: &gltf::Primitive, morph: &gltf::Morph, transform: Mat4) -> rl::Model {
-    let mut vertices = List<rl::Vector3>()
-    copy_to_rl(morph.positions(), &mut vertices)
-    let mut shape = rl::Mesh::from_vertices(vertices[..])
-    if morph.normals().len == morph.positions().len {
-        let mut normals = List<rl::Vector3>()
-        copy_to_rl(morph.normals(), &mut normals)
-        shape.set_normals(normals[..])
+fn send(
+    model: &mut rl::Model,
+    morph: &gltf::Morph,
+    vertices: &mut List<rl::Vector3>,
+    normals: &mut List<rl::Vector3>
+) kills vertices@items, normals@items {
+    let n = morph.vertex_count()
+    let mut m = model.mesh_mut(0)
+    copy_to_rl(morph.positions(), vertices)
+    m.set_vertices(vertices[..n])
+    if morph.normals().len > 0 {
+        copy_to_rl(morph.normals(), normals)
+        m.set_normals(normals[..n])
     }
-    let mut indices = List<u16>()
-    for i in p.indices() {
-        indices.push(i as u16)
-    }
-    shape.set_indices(indices[..])
-    let mut model = rl::Model::from_mesh(shape)
-    let mut color = Vec4{ x: 0.8, y: 0.8, z: 0.8, w: 1.0 }
-    if let material = p.material() {
-        color = material.base_color()
-    }
-    model.set_material_color(0, .ALBEDO, rl::color_from_normalized(rl::Vector4::from_vec4(color)))
-    model.set_transform(rl::Matrix::from_mat4(transform))
-    return model
 }
 
 fn clamp01(x: f32) -> f32 {
@@ -122,9 +116,8 @@ fn main() {
         return
     }
     for p in mesh.primitives() {
-        // raylib numbers a mesh's vertices in 16 bits.
-        if p.vertex_count() > 65535 || p.topology() != gltf::Topology::Triangles {
-            eprintln!("{} has a primitive raylib cannot draw", name)
+        check_drawable(&p) or { e ->
+            eprintln!("{} cannot be drawn: {}", name, e.message)
             return
         }
     }
@@ -138,18 +131,24 @@ fn main() {
     defer rl::close_window()
     rl::set_target_fps(60)
 
-    // Each primitive's keys, read once, and its model.
+    // What is sent to the GPU, kept from frame to frame.
+    let mut vertices = List<rl::Vector3>()
+    let mut normals = List<rl::Vector3>()
+    // Each primitive's keys, read once, and its model, in the shape of the weights Blender
+    // left: the model is made in the shape of no keys, the Basis.
     let mut morphs = List<gltf::Morph>()
     let mut models = List<rl::Model>()
     for p in mesh.primitives() {
         let mut morph = p.morph()
         morph.blend(node.weights()[..])
-        models.push(model_of(&p, &morph, node.world_transform()))
+        let mut model = model_of(&p, node.world_transform()) or { e ->
+            eprintln!("{} cannot be drawn: {}", name, e.message)
+            return
+        }
+        send(&mut model, &morph, &mut vertices, &mut normals)
+        models.push(model)
         morphs.push(morph)
     }
-    // What is sent to the GPU, kept from frame to frame.
-    let mut vertices = List<rl::Vector3>()
-    let mut normals = List<rl::Vector3>()
 
     // Its weights as Blender left them, one for each shape key.
     let mut weights = node.weights()
@@ -201,15 +200,8 @@ fn main() {
         }
         // The shape of these weights, worked out in place, and sent only if it changed.
         for i in 0..models.len() {
-            if !morphs[i].blend(weights[..]) {
-                continue
-            }
-            let mut m = models[i].mesh_mut(0)
-            copy_to_rl(morphs[i].positions(), &mut vertices)
-            m.set_vertices(vertices[..morphs[i].vertex_count()])
-            if morphs[i].normals().len > 0 {
-                copy_to_rl(morphs[i].normals(), &mut normals)
-                m.set_normals(normals[..morphs[i].vertex_count()])
+            if morphs[i].blend(weights[..]) {
+                send(&mut models[i], &morphs[i], &mut vertices, &mut normals)
             }
         }
 

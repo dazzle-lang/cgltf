@@ -1,0 +1,106 @@
+// Every object of a glTF file that draws a mesh, drawn with raylib through
+// `raylib_model.dz`, the file a program copies to do so: each primitive a model, placed at
+// its node, in its material's colour and painted with its base colour texture. What is not
+// drawn, or drawn without its texture, is said, with why.
+//
+//   dz run examples/raylib_model -- level.glb
+//   dz run examples/raylib_model -- level.glb --frames 120
+
+/// The file to draw, the first argument; Blender's test level, which has a texture, if
+/// there is none.
+fn path_to_draw() -> String {
+    let args = std::Process::args()
+    if args.len() > 1 && !args[1].as_str().starts_with("--") {
+        return args[1].clone()
+    }
+    return String("../../tests/blender.glb")
+}
+
+/// `--frames 120`: draw that many frames and stop, so a run can be checked with no one
+/// watching. With no such argument, it draws until its window is closed.
+fn frames_to_draw() -> i64 {
+    let args = std::Process::args()
+    let mut i: usize = 1
+    while i + 1 < args.len() {
+        if args[i].as_str() == "--frames" {
+            return args[i + 1].as_str().parse_i64() or -1
+        }
+        i += 1
+    }
+    return -1
+}
+
+/// The middle of what the asset draws, and how far from it its farthest corner is.
+fn extent_of(asset: &gltf::Asset) -> (Vec3, f32) {
+    let mut lo = Vec3{ x: 1.0e30, y: 1.0e30, z: 1.0e30 }
+    let mut hi = Vec3{ x: -1.0e30, y: -1.0e30, z: -1.0e30 }
+    for node in asset.nodes() {
+        let mesh = node.mesh() or continue
+        let b = mesh.bounds() or continue
+        let world = node.world_transform()
+        for corner in [b.min, b.max] {
+            let p = world.transform_point(corner)
+            lo = Vec3{ x: lo.x.min(p.x), y: lo.y.min(p.y), z: lo.z.min(p.z) }
+            hi = Vec3{ x: hi.x.max(p.x), y: hi.y.max(p.y), z: hi.z.max(p.z) }
+        }
+    }
+    if lo.x > hi.x {
+        return (Vec3{}, 1.0)
+    }
+    return ((lo + hi) * 0.5, (hi - lo).length() * 0.5)
+}
+
+#[main_thread]
+fn main() {
+    let path = path_to_draw()
+    let limit = frames_to_draw()
+    let asset = gltf::Asset::load(path.as_str()) or { e ->
+        eprintln!("{}", e.message)
+        return
+    }
+    rl::init_window(1024, 640, "glTF in raylib")
+    defer rl::close_window()
+    rl::set_target_fps(60)
+
+    let mut textures = GltfTextures::new(&asset)
+    let mut models = List<rl::Model>()
+    for node in asset.nodes() {
+        let mesh = node.mesh() or continue
+        for p in mesh.primitives() {
+            let mut model = model_of(&p, node.world_transform()) or { e ->
+                eprintln!("{} is not drawn: {}", node.name(), e.message)
+                continue
+            }
+            paint(&mut model, &p, &mut textures) or { e ->
+                eprintln!("{} is drawn in its colour alone: {}", node.name(), e.message)
+            }
+            models.push(model)
+        }
+    }
+    println!("{}: {} models", path, models.len())
+
+    let (center, radius) = extent_of(&asset)
+    let mut camera = rl::Camera3D{
+        position: rl::Vector3::from_vec3(center + Vec3{ x: 1.2, y: 0.9, z: 1.5 } * radius),
+        target: rl::Vector3::from_vec3(center),
+        up: rl::Vector3{ x: 0.0, y: 1.0, z: 0.0 },
+        fovy: 45.0,
+        projection: .PERSPECTIVE,
+    }
+    let mut frame: i64 = 0
+    while !rl::window_should_close() && frame != limit {
+        rl::update_camera(&mut camera, .ORBITAL)
+        rl::begin_drawing()
+        rl::clear_background(.RAYWHITE)
+        rl::begin_mode3_d(camera)
+        for &m in models {
+            m.draw(rl::Vector3{}, 1.0, .WHITE)
+        }
+        rl::draw_grid(20, radius / 5.0)
+        rl::end_mode3_d()
+        rl::draw_text(path.as_cstr(), 10, 10, 20, .DARKGRAY)
+        rl::end_drawing()
+        frame += 1
+    }
+    textures.free()
+}

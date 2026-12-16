@@ -2,155 +2,10 @@
 // of its own, placed at its node's transform in the scene, coloured by its material and
 // painted with its base colour texture, a PNG or a JPEG, where it has one. An
 // object whose custom properties say a `kind` is labelled with it, as a game finds its
-// spawn points and its enemies.
+// spawn points and its enemies. The models are made by `raylib_model.dz`, a copy of
+// `examples/raylib_model`'s.
 //
 //   dz run examples/viewer -- level.glb
-
-/// The textures of an asset's images, each loaded once, as a material first needs it: raylib's
-/// models do not free theirs, so the program does, `free`.
-struct Textures {
-    loaded: List<rl::Texture?>
-    tried:  List<bool>
-
-    tie @loaded = loaded[*]
-}
-
-impl Textures {
-    pub(module) fn new(asset: &gltf::Asset) -> Textures {
-        let mut out = Textures{ loaded: List<rl::Texture?>(), tried: List<bool>() }
-        for _ in 0..asset.images().len() {
-            out.loaded.push(none)
-            out.tried.push(false)
-        }
-        return out
-    }
-
-    /// The texture `t` draws with: none for an image raylib cannot read, a WebP or a KTX2,
-    /// or one it could not load.
-    #[main_thread]
-    pub(module) fn of(&mut self, t: &gltf::Texture) -> rl::Texture? kills self@loaded {
-        let image = t.image() or return none
-        let i = image.index()
-        if !tried[i] {
-            tried[i] = true
-            let mut loaded: rl::Texture? = none
-            if let texture = load(&image) {
-                // Mipmaps, so a texture far off is not a shimmer of its pixels.
-                let mut lit = texture
-                rl::gen_texture_mipmaps(&mut lit)
-                rl::set_texture_filter(lit, .TRILINEAR)
-                let mut wrap = rl::TextureWrap::REPEAT
-                if t.wrap_u() == .ClampToEdge {
-                    wrap = .CLAMP
-                } else if t.wrap_u() == .MirroredRepeat {
-                    wrap = .MIRROR_REPEAT
-                }
-                rl::set_texture_wrap(lit, wrap)
-                loaded = lit
-            }
-            self.loaded[i] = loaded
-        }
-        return self.loaded[i]
-    }
-
-    #[main_thread]
-    pub(module) fn free(&self) {
-        for t in loaded {
-            if let texture = t {
-                rl::unload_texture(texture)
-            }
-        }
-    }
-}
-
-/// The image's texture on the GPU: its bytes, in a `.glb` or a `data:` URI, or its file
-/// beside a `.gltf`.
-#[main_thread]
-fn load(image: &gltf::Image) -> rl::Texture? {
-    let mut pixels = rl::Image::gen_color(1, 1, .WHITE)
-    if let bytes = image.bytes() {
-        if image.mime_type() == "image/png" {
-            pixels = rl::Image::load_from_memory(".png", bytes)
-        } else if image.mime_type() == "image/jpeg" {
-            pixels = rl::Image::load_from_memory(".jpg", bytes)
-        } else {
-            return none
-        }
-    } else if let path = image.path() {
-        pixels = rl::Image::load(path.as_cstr())
-    } else {
-        return none
-    }
-    if !pixels.is_valid() {
-        return none
-    }
-    return pixels.texture()
-}
-
-/// An object of the scene, made into raylib models: one for each of its mesh's primitives.
-#[main_thread]
-fn add_models(
-    node: &gltf::Node,
-    textures: &mut Textures,
-    out: &mut List<rl::Model>
-) kills textures@loaded, out@items {
-    let mesh = node.mesh() or return
-    let transform = rl::Matrix::from_mat4(node.world_transform())
-    for p in mesh.primitives() {
-        // raylib numbers a mesh's vertices in 16 bits.
-        if p.vertex_count() > 65535 || p.topology() != gltf::Topology::Triangles {
-            eprintln!("{}: a primitive raylib cannot draw is left out", node.name())
-            continue
-        }
-        let mut vertices = List<rl::Vector3>()
-        for v in p.positions() {
-            vertices.push(rl::Vector3::from_vec3(v))
-        }
-        let mut normals = List<rl::Vector3>()
-        for n in p.normals() {
-            normals.push(rl::Vector3::from_vec3(n))
-        }
-        let mut indices = List<u16>()
-        for i in p.indices() {
-            indices.push(i as u16)
-        }
-        let mut shape = rl::Mesh::from_vertices(vertices[..])
-        if normals.len() == vertices.len() {
-            shape.set_normals(normals[..])
-        }
-        shape.set_indices(indices[..])
-        // Its base colour texture, read at the UV map it names, moved as its transform says.
-        let mut painted: rl::Texture? = none
-        if let material = p.material() {
-            if let t = material.texture(.BaseColor) {
-                let uvs = p.texcoords(t.texcoord())
-                if uvs.len() == vertices.len() {
-                    painted = textures.of(&t)
-                    let mut moved = List<rl::Vector2>()
-                    for uv in uvs {
-                        let mut at = uv
-                        if let transform = t.transform() {
-                            at = transform.apply(uv)
-                        }
-                        moved.push(rl::Vector2::from_vec2(at))
-                    }
-                    shape.set_texcoords(moved[..])
-                }
-            }
-        }
-        let mut model = rl::Model::from_mesh(shape)
-        let mut color = Vec4{ x: 1.0, y: 1.0, z: 1.0, w: 1.0 }
-        if let material = p.material() {
-            color = material.base_color()
-        }
-        model.set_material_color(0, .ALBEDO, rl::color_from_normalized(rl::Vector4::from_vec4(color)))
-        if let texture = painted {
-            model.set_material_texture(0, .ALBEDO, texture)
-        }
-        model.set_transform(transform)
-        out.push(model)
-    }
-}
 
 /// The middle of what the scene draws, and how far from it its farthest corner is.
 fn extent_of(asset: &gltf::Asset) -> (Vec3, f32) {
@@ -201,10 +56,20 @@ fn main() {
     defer rl::close_window()
     rl::set_target_fps(60)
 
-    let mut textures = Textures::new(&asset)
+    let mut textures = GltfTextures::new(&asset)
     let mut models = List<rl::Model>()
     for node in asset.nodes() {
-        add_models(&node, &mut textures, &mut models)
+        let mesh = node.mesh() or continue
+        for p in mesh.primitives() {
+            let mut model = model_of(&p, node.world_transform()) or { e ->
+                eprintln!("{} is not drawn: {}", node.name(), e.message)
+                continue
+            }
+            paint(&mut model, &p, &mut textures) or { e ->
+                eprintln!("{} is drawn in its colour alone: {}", node.name(), e.message)
+            }
+            models.push(model)
+        }
     }
     let (center, radius) = extent_of(&asset)
     let eye = center + Vec3{ x: 1.2, y: 0.9, z: 1.5 } * radius
