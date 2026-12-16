@@ -51,10 +51,11 @@ load of the same file:
 | `Scene` | `name`, `nodes` (its top), `all_nodes` (its whole tree), `extras` |
 | `Node` | `name`, `parent`, `children`, `descendants`, `find_child`, `translation`, `rotation`, `scale`, `local_transform`, `world_transform`, `world_position`, `world_rotation`, `world_scale`, `mesh`, `weights` (its shape keys'), `skin`, `light`, `camera`, its instances (`EXT_mesh_gpu_instancing`): `instance_count`, `instance_transforms`, `instance_world_transforms`, `instance_attribute_names`, `instance_attribute`; `extras`, `index` |
 | `Mesh` | `name`, `primitives`, `bounds`, `nodes` (those that draw it), its morph targets, Blender's shape keys: `target_count`, `target_name`, `find_target`, `weights`; `extras` |
-| `Primitive` | `positions`, `normals`, `tangents`, `texcoords`, `colors`, `indices`, `vertex_count`, `index_count`, `topology`, `bounds`, `material`, `material_in` (a variant's), `attribute_names` and `attribute` (any by its name, Blender's custom `_HEAT` among them, as `Floats`), `extras`; its morph targets, `target_positions`, `target_normals`, `target_tangents`, and itself with them blended in by weights, `morphed_positions` and `morphed_normals`; its skin's `joints` and `joint_weights`, and itself posed by its joints, `skinned_positions` and `skinned_normals` |
+| `Primitive` | `positions`, `normals`, `tangents`, `texcoords`, `colors`, `indices`, `vertex_count`, `index_count`, `topology`, `bounds`, `material`, `material_in` (a variant's), `attribute_names` and `attribute` (any by its name, Blender's custom `_HEAT` among them, as `Floats`), `extras`; its morph targets, `target_positions`, `target_normals`, `target_tangents`, and itself with them blended in by weights, `morphed_positions` and `morphed_normals`, or its keys read once to blend every frame, `morph`; its skin's `joints` and `joint_weights`, and itself posed by its joints, `skinned_positions` and `skinned_normals` |
 | `Material` | `name`, `base_color`, `metallic`, `roughness`, `emissive`, `alpha_mode`, `alpha_cutoff`, `double_sided`, `unlit`, and the texture of each, `base_color_texture`, `metallic_roughness_texture`, `normal_texture`, `occlusion_texture`, `emissive_texture`, or its image alone, `base_color_image` and the rest; the extensions' `clearcoat`, `transmission`, `volume`, `ior`, `specular`, `sheen`, `iridescence`, `anisotropy`, `dispersion` and `diffuse_transmission`, and any texture, theirs too, by its `TextureKind`: `texture(.ClearcoatNormal)` |
 | `Texture` | `image` (its PNG or JPEG, else its WebP or KTX2), `webp_image`, `basisu_image`, `texcoord` (which UV map), `transform` (`KHR_texture_transform`, with `apply`), `scale` (a normal map's scale, an occlusion map's strength), `mag_filter`, `min_filter`, `wrap_u`, `wrap_v`, `name`, `extras` |
 | `Image` | `name`, `mime_type`, `bytes` (what a `.glb` or a `data:` URI holds), `uri` and `path` (a file beside a `.gltf`) |
+| `Morph` | a primitive's shape keys read once: `blend` (to a set of weights, `false` when they did not change), `positions`, `normals`, `weights`, `target_count`, `vertex_count`, `moved_count` |
 | `Skin` | `name`, `joint_count`, `joint`, `joints` (nodes, a Blender armature's bones), `find_joint`, `skeleton`, `inverse_bind_matrices`, `joint_matrices` (each joint's, as the asset places its nodes) and `joint_matrices_in` (as a `Pose` does), `extras` |
 | `Animation` | `name`, `channel_count`, `channel`, `channels`, `start` and `end` (in seconds), `pose` (every node at a time), `apply` (into a pose, to play two at once), `extras` |
 | `Channel` | `node`, `path` (`Translation`, `Rotation`, `Scale`, `Weights`), `interpolation` (`Linear`, `Step`, `CubicSpline`), `times`, `values`, `sample` (its value at a time) |
@@ -108,19 +109,28 @@ scene so, with **Transform › +Y Up**, which is its default, and Blender's (x, 
 as (x, z, -y). Two objects that are linked duplicates draw one mesh, the same `Mesh::index`.
 
 **Shape keys** are morph targets: each key past the Basis is one, named as the key, and each
-key's Value is its weight, `Mesh::weights`. To draw a mesh with its keys moved, blend them
-in and write the result to the GPU each time the weights change:
+key's Value is its weight, `Mesh::weights`. To draw a mesh with its keys moving, a mouth
+talking, read its keys once with `Primitive::morph`, then each frame set their weights,
+blend, and write the shape to the GPU when it changed:
 
 ```dz
+let mut face = mesh.primitive(0).morph()
+let open = mesh.find_target("MouthOpen") or 0
 let mut weights = node.weights()
-weights[mesh.find_target("Smile") or 0] = 0.75
-let p = mesh.primitive(0)
-model.mesh_mut(0).set_vertices(to_rl(p.morphed_positions(weights[..]))[..])
-model.mesh_mut(0).set_normals(to_rl(p.morphed_normals(weights[..]))[..])
+// each frame:
+weights[open] = loudness
+if face.blend(weights[..]) {
+    model.mesh_mut(0).set_vertices(to_rl(face.positions())[..])
+    model.mesh_mut(0).set_normals(to_rl(face.normals())[..])
+}
 ```
 
-[`examples/shapekeys`](examples/shapekeys/src/main.dz) does so with raylib, a key moved
-with the keyboard. raylib's own `rl::Model::load` reads no morph targets. The exporter
+`blend` works out only the vertices some key moves, from keys it holds in memory. On a face
+of 33,000 vertices and eight keys, a quarter of it moved by some key and two keys moving,
+it takes 0.2 ms a frame (clang, `--release`, Windows), where reading the keys from the file
+each frame, `morphed_positions` and `morphed_normals`, takes 0.5 ms.
+[`examples/shapekeys`](examples/shapekeys/src/main.dz) does so with raylib: a head that
+talks and blinks, and whose other keys the keyboard moves. raylib's own `rl::Model::load` reads no morph targets. The exporter
 writes each key's normals with **Data › Shape Keys › Shape Key Normals**; without them a key
 moves its vertices and leaves their normals as the Basis has them.
 

@@ -18,12 +18,12 @@ fn blenders_shape_keys_are_morph_targets_by_name() {
     let head = a.find_node("Head") or panic!("no head")
     let face = head.mesh() or panic!("no mesh")
     // The Basis is the mesh itself; each key past it a target.
-    assert(face.target_count() == 2 && face.target_name(0) == "Smile")
+    assert(face.target_count() == 3 && face.target_name(0) == "Smile")
     assert(face.target_name(1) == "Blink")
     let smile = face.find_target("Smile") or panic!("no smile")
     // Their values on the first frame, which the action sets to none.
     let weights = head.weights()
-    assert(weights.len() == 2 && weights[0] == 0.0 && weights[1] == 0.0)
+    assert(weights.len() == 3 && weights[0] == 0.0 && weights[1] == 0.0 && weights[2] == 0.0)
     let p = face.primitive(0)
     let base = p.positions()
     let lift = p.target_positions(smile)
@@ -197,7 +197,7 @@ fn blenders_actions_are_animations() {
     assert((c.node() or panic!("no node")).index() == head.index())
     let halfway = smiling.pose(13.0 / 24.0)
     let mid = halfway.weights(head.index())
-    assert(mid.len() == 2 && near_rig(mid[0], 0.5) && near_rig(mid[1], 0.0))
+    assert(mid.len() == 3 && near_rig(mid[0], 0.5) && near_rig(mid[1], 0.0))
 }
 
 #[test]
@@ -230,6 +230,34 @@ fn an_action_poses_a_skinned_mesh() {
     smiling.apply(&mut pose, wave.end())
     let w = pose.weights(head.index())
     assert(near_rig(w[0], 1.0))
+}
+
+#[test]
+fn blenders_mouth_opens_with_its_shape_keys_read_once() {
+    let a = rig()
+    let head = a.find_node("Head") or panic!("no head")
+    let face = head.mesh() or panic!("no mesh")
+    let open = face.find_target("MouthOpen") or panic!("no mouth")
+    assert(open == 2)
+    let p = face.primitive(0)
+    let base = p.positions()
+    let mut mouth = p.morph()
+    assert(mouth.target_count() == 3 && mouth.vertex_count() == base.len())
+    let mut weights = head.weights()
+    assert(!mouth.blend(weights[..]))
+    // Talking: the mouth open by turns, the shape each time as the file blends it.
+    for amount in [1.0, 0.25, 0.0, 0.6] {
+        weights[open] = amount as f32
+        assert(mouth.blend(weights[..]))
+        let expected = p.morphed_positions(weights[..])
+        for i in 0..base.len() {
+            assert(near_rig3(mouth.positions()[i], expected[i]))
+            // Blender's -z a third of a unit, glTF's -y: the bottom half dropped.
+            if base[i].y < 0.0 {
+                assert(near_rig(mouth.positions()[i].y, base[i].y - 0.3 * amount as f32))
+            }
+        }
+    }
 }
 
 #[test]

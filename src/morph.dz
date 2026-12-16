@@ -1,0 +1,178 @@
+/// A primitive's shape keys, read once from the file, for a program that moves them every
+/// frame: a character's mouth as it talks. `blend` sets their weights and works out the
+/// shape anew, in place, touching only the vertices some key moves, and `positions` and
+/// `normals` are the shape to hand to the GPU:
+///
+/// ```dz
+/// let mut face = primitive.morph()
+/// let open = mesh.find_target("MouthOpen") or 0
+/// let mut weights = node.weights()
+/// // each frame:
+/// weights[open] = loudness
+/// if face.blend(weights[..]) {
+///     model.mesh_mut(0).set_vertices(to_rl(face.positions())[..])
+/// }
+/// ```
+///
+/// It holds nothing of the asset, so it may outlive it. `Primitive::morphed_positions`
+/// gives the same shape, read from the file again on each call.
+pub struct Morph {
+    m_base_positions: List<Vec3>
+    m_base_normals:   List<Vec3>
+    m_positions:      List<Vec3>
+    m_normals:        List<Vec3>
+    m_targets:        List<MorphTarget>
+    // The vertices some key moves, and those whose normal some key turns: the only ones
+    // `blend` resets and works out again.
+    m_moved:          List<u32>
+    m_turned:         List<u32>
+    // The weights the shape is of now.
+    m_weights:        List<f32>
+
+    pub(module) Morph(p: &Primitive) {
+        m_base_positions = p.positions()
+        m_base_normals = p.normals()
+        if m_base_normals.len() != m_base_positions.len() {
+            m_base_normals = List<Vec3>()
+        }
+        m_positions = m_base_positions.clone()
+        m_normals = m_base_normals.clone()
+        m_targets = List<MorphTarget>()
+        m_weights = List<f32>()
+        let mut moved = List<bool>()
+        let mut turned = List<bool>()
+        for _ in 0..m_base_positions.len() {
+            moved.push(false)
+            turned.push(false)
+        }
+        for t in 0..p.target_count() {
+            let mut target = MorphTarget{
+                moved_at: List<u32>(),
+                moves: List<Vec3>(),
+                turned_at: List<u32>(),
+                turns: List<Vec3>(),
+            }
+            let moves = p.target_positions(t)
+            for i in 0..moves.len().min(m_base_positions.len()) {
+                if nonzero(moves[i]) {
+                    target.moved_at.push(i as u32)
+                    target.moves.push(moves[i])
+                    moved[i] = true
+                }
+            }
+            if m_base_normals.len() > 0 {
+                let turns = p.target_normals(t)
+                for i in 0..turns.len().min(m_base_normals.len()) {
+                    if nonzero(turns[i]) {
+                        target.turned_at.push(i as u32)
+                        target.turns.push(turns[i])
+                        turned[i] = true
+                    }
+                }
+            }
+            m_targets.push(target)
+            m_weights.push(0.0)
+        }
+        m_moved = List<u32>()
+        m_turned = List<u32>()
+        for i in 0..moved.len() {
+            if moved[i] {
+                m_moved.push(i as u32)
+            }
+            if turned[i] {
+                m_turned.push(i as u32)
+            }
+        }
+    }
+
+    /// How many shape keys it has, as its primitive's `target_count`.
+    pub fn target_count(&self) -> usize {
+        return m_targets.len()
+    }
+
+    /// How many vertices its shape has.
+    pub fn vertex_count(&self) -> usize {
+        return m_positions.len()
+    }
+
+    /// How many of them some key moves: what `blend` works out again.
+    pub fn moved_count(&self) -> usize {
+        return m_moved.len()
+    }
+
+    /// Makes its shape that of `weights`, one for each key in order, a key past them at 0.
+    /// `false` when they are the weights it was already of, and it did nothing: the GPU's
+    /// copy need not be sent again.
+    pub fn blend(&mut self, weights: &[]f32) -> bool {
+        let mut same = true
+        for t in 0..m_weights.len() {
+            let mut w: f32 = 0.0
+            if t < weights.len {
+                w = weights[t]
+            }
+            if w != m_weights[t] {
+                same = false
+                m_weights[t] = w
+            }
+        }
+        if same {
+            return false
+        }
+        for i in m_moved {
+            m_positions[i as usize] = m_base_positions[i as usize]
+        }
+        for i in m_turned {
+            m_normals[i as usize] = m_base_normals[i as usize]
+        }
+        for t in 0..m_targets.len() {
+            let w = m_weights[t]
+            if w == 0.0 {
+                continue
+            }
+            let target = &m_targets[t]
+            for k in 0..target.moved_at.len() {
+                let i = target.moved_at[k] as usize
+                m_positions[i] = m_positions[i] + target.moves[k] * w
+            }
+            for k in 0..target.turned_at.len() {
+                let i = target.turned_at[k] as usize
+                m_normals[i] = m_normals[i] + target.turns[k] * w
+            }
+        }
+        for i in m_turned {
+            m_normals[i as usize] = m_normals[i as usize].normalized()
+        }
+        return true
+    }
+
+    /// The weights its shape is of now, one for each key.
+    pub fn weights(&self) -> &[]f32 in self@* {
+        return m_weights[..]
+    }
+
+    /// Each vertex's position in its shape now.
+    pub fn positions(&self) -> &[]Vec3 in self@* {
+        return m_positions[..]
+    }
+
+    /// Each vertex's normal in its shape now, of length 1; empty for a primitive without
+    /// normals.
+    pub fn normals(&self) -> &[]Vec3 in self@* {
+        return m_normals[..]
+    }
+}
+
+/// What one shape key moves: the vertices it moves and by how much at a weight of 1, and
+/// the normals it turns.
+struct MorphTarget {
+    pub(module) moved_at:  List<u32>
+    pub(module) moves:     List<Vec3>
+    pub(module) turned_at: List<u32>
+    pub(module) turns:     List<Vec3>
+}
+
+/// Whether a key moves a vertex at all: Blender writes every vertex a key leaves where it
+/// is, at exactly 0.
+fn nonzero(v: Vec3) -> bool {
+    return v.x != 0.0 || v.y != 0.0 || v.z != 0.0
+}

@@ -337,6 +337,70 @@ fn a_skin_may_name_its_skeleton_and_no_bind_matrices() {
     })
 }
 
+/// The blob's shape keys, read once, from an asset gone once they are.
+fn blob_morph(path: &str) -> Morph {
+    let a = Asset::load(path) or { e ->
+        panic!("{}", e.message)
+    }
+    let blob = a.find_mesh("Blob") or panic!("no mesh")
+    return blob.primitive(0).morph()
+}
+
+#[test]
+fn shape_keys_read_once_blend_as_the_file_does() {
+    each_feature(fn(a) {
+        let p = (a.find_mesh("Blob") or panic!("no mesh")).primitive(0)
+        let mut m = p.morph()
+        assert(m.target_count() == 2 && m.vertex_count() == 3)
+        // Smile moves the first vertex and Grow the second: the third is never worked out.
+        assert(m.moved_count() == 2)
+        // Before any blend, the shape as the mesh has it.
+        assert(about3(m.positions()[1], Vec3{ x: 1.0, y: 0.0, z: 0.0 }))
+        assert(m.weights().len() == 2 && m.weights()[0] == 0.0)
+        // Each blend, the shape `morphed_positions` gives of the same weights.
+        let mut cases = List<List<f32>>()
+        for w in [[0.5, 1.0], [1.0, 0.0], [0.0, 0.25], [0.0, 0.0], [2.0, -1.0]] {
+            let mut ws = List<f32>()
+            ws.push(w[0] as f32)
+            ws.push(w[1] as f32)
+            cases.push(ws)
+        }
+        for &ws in cases {
+            assert(m.blend(ws[..]))
+            let positions = p.morphed_positions(ws[..])
+            let normals = p.morphed_normals(ws[..])
+            for i in 0..3 {
+                assert(about3(m.positions()[i], positions[i]))
+                assert(about3(m.normals()[i], normals[i]))
+            }
+        }
+        // The same weights again: nothing to do, and nothing to send the GPU.
+        let mut last = List<f32>()
+        last.push(2.0)
+        last.push(-1.0)
+        assert(!m.blend(last[..]))
+        // Too few weights count the rest as 0.
+        let mut one = List<f32>()
+        one.push(1.0)
+        assert(m.blend(one[..]) && m.weights()[1] == 0.0)
+        assert(about3(m.positions()[0], Vec3{ x: 0.0, y: 0.0, z: 1.0 }))
+        assert(about3(m.positions()[1], Vec3{ x: 1.0, y: 0.0, z: 0.0 }))
+    })
+}
+
+#[test]
+fn shape_keys_read_once_outlive_their_asset() {
+    let mut m = blob_morph("tests/features.glb")
+    let mut ws = List<f32>()
+    ws.push(0.0)
+    ws.push(1.0)
+    assert(m.blend(ws[..]) && about3(m.positions()[1], Vec3{ x: 3.0, y: 0.0, z: 0.0 }))
+    // A mesh of no shape keys has none to move.
+    let a = Asset::load("tests/features.glb") or panic!("no asset")
+    let car = (a.find_mesh("Body") or panic!("no mesh")).primitive(0).morph()
+    assert(car.target_count() == 0 && car.moved_count() == 0 && car.vertex_count() > 0)
+}
+
 #[test]
 fn a_normal_map_may_be_a_webp_alone() {
     each_feature(fn(a) {

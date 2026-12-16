@@ -1,26 +1,33 @@
-// An object of shape keys, made in Blender and drawn with raylib, its keys moved with the
-// keyboard: each frame its shape is blended on the CPU, `Primitive::morphed_positions`, and
-// written to the GPU, `ModelMeshMut::set_vertices`. Left and right choose a shape key, and
-// up and down move it.
+// A character's head made in Blender, drawn with raylib, talking: its mouth's shape key
+// opens and closes as speech does, and its Blink key blinks every few seconds. The keys are
+// read from the file once, `Primitive::morph`; each frame `Morph::blend` works out the shape
+// of their weights in place, and only when they changed is it sent to the GPU,
+// `ModelMeshMut::set_vertices`.
 //
-//   dz run examples/shapekeys -- face.glb Head
+// Space starts and stops the talking. Left and right choose a shape key, and up and down
+// move it, as a program would set a smile or a frown over the talking.
+//
+//   dz run examples/shapekeys -- character.glb Head MouthOpen
 
-/// raylib's vectors of these.
-fn to_rl(vs: List<Vec3>) -> List<rl::Vector3> {
-    let mut out = List<rl::Vector3>()
-    for v in vs {
-        out.push(rl::Vector3::from_vec3(v))
+/// raylib's vectors of `vs`, into `out`, which keeps its memory from one frame to the next.
+fn copy_to_rl(vs: &[]Vec3, out: &mut List<rl::Vector3>) kills out@items {
+    while out.len() < vs.len {
+        out.push(rl::Vector3{})
     }
-    return out
+    for i in 0..vs.len {
+        out[i] = rl::Vector3::from_vec3(vs[i])
+    }
 }
 
-/// A raylib model of a primitive, as it is with no shape key moved.
+/// A raylib model of a primitive, its shape as `morph` has it.
 #[main_thread]
-fn model_of(p: &gltf::Primitive, transform: Mat4) -> rl::Model {
-    let vertices = to_rl(p.positions())
+fn model_of(p: &gltf::Primitive, morph: &gltf::Morph, transform: Mat4) -> rl::Model {
+    let mut vertices = List<rl::Vector3>()
+    copy_to_rl(morph.positions(), &mut vertices)
     let mut shape = rl::Mesh::from_vertices(vertices[..])
-    let normals = to_rl(p.normals())
-    if normals.len() == vertices.len() {
+    if morph.normals().len == morph.positions().len {
+        let mut normals = List<rl::Vector3>()
+        copy_to_rl(morph.normals(), &mut normals)
         shape.set_normals(normals[..])
     }
     let mut indices = List<u16>()
@@ -48,16 +55,55 @@ fn clamp01(x: f32) -> f32 {
     return x
 }
 
+/// A number from 0 to 1 that looks random, the same for the same `n`.
+fn noise(n: u64) -> f32 {
+    let x = (n * 2654435761 + 12345) % 1000
+    return x as f32 / 1000.0
+}
+
+/// `t` past its last whole multiple of `period`, from 0 to `period`. Not `t % period`:
+/// Dazzle 0.4.1 accepts `%` on a float and emits C that does not compile
+/// (dazzle-lang/dazzle T-0730).
+fn wrapped(t: f32, period: f32) -> f32 {
+    return t - (t / period).floor() * period
+}
+
+/// How far open a talking mouth is `t` seconds in: syllables, five a second, each opened as
+/// far as a syllable of its own, in phrases of two seconds with a pause after each.
+fn talking(t: f32) -> f32 {
+    let phrase = wrapped(t, 2.6)
+    if phrase > 2.0 {
+        return 0.0
+    }
+    let syllables = t * 5.0
+    let within = syllables - syllables.floor()
+    let height = 0.3 + 0.7 * noise(syllables.floor() as u64)
+    return height * (within * 3.1415927).sin()
+}
+
+/// How far shut eyes are `t` seconds in: a blink of a fifth of a second every four.
+fn blinking(t: f32) -> f32 {
+    let at = wrapped(t, 4.0)
+    if at > 0.2 {
+        return 0.0
+    }
+    return 1.0 - (at - 0.1).abs() / 0.1
+}
+
 #[main_thread]
 fn main() {
     let args = std::Process::args()
     let mut path = String("../../tests/rig.glb")
     let mut name = String("Head")
+    let mut mouth_key = String("MouthOpen")
     if args.len() > 1 {
         path = args[1].clone()
     }
     if args.len() > 2 {
         name = args[2].clone()
+    }
+    if args.len() > 3 {
+        mouth_key = args[3].clone()
     }
     let asset = gltf::Asset::load(path.as_str()) or { e ->
         eprintln!("{}", e.message)
@@ -82,22 +128,38 @@ fn main() {
             return
         }
     }
+    let mouth = mesh.find_target(mouth_key.as_str())
+    if mouth == none {
+        eprintln!("{} has no shape key named {}: it will not talk", name, mouth_key)
+    }
+    let eyes = mesh.find_target("Blink")
 
     rl::init_window(1024, 640, "shape keys")
     defer rl::close_window()
     rl::set_target_fps(60)
 
+    // Each primitive's keys, read once, and its model.
+    let mut morphs = List<gltf::Morph>()
     let mut models = List<rl::Model>()
     for p in mesh.primitives() {
-        models.push(model_of(&p, node.world_transform()))
+        let mut morph = p.morph()
+        morph.blend(node.weights()[..])
+        models.push(model_of(&p, &morph, node.world_transform()))
+        morphs.push(morph)
     }
+    // What is sent to the GPU, kept from frame to frame.
+    let mut vertices = List<rl::Vector3>()
+    let mut normals = List<rl::Vector3>()
+
     // Its weights as Blender left them, one for each shape key.
     let mut weights = node.weights()
+    let mut talks = mouth != none
+    let mut open: f32 = 0.0
     let mut chosen: usize = 0
     let center = node.world_position()
     let size = mesh.bounds().size().length()
     let mut camera = rl::Camera3D{
-        position: rl::Vector3::from_vec3(center + Vec3{ x: 1.0, y: 0.6, z: 1.5 } * size),
+        position: rl::Vector3::from_vec3(center + Vec3{ x: 0.4, y: 0.3, z: 1.6 } * size),
         target: rl::Vector3::from_vec3(center),
         up: rl::Vector3{ x: 0.0, y: 1.0, z: 0.0 },
         fovy: 45.0,
@@ -105,31 +167,49 @@ fn main() {
     }
 
     while !rl::window_should_close() {
+        let now = rl::get_time() as f32
+        let step = rl::get_frame_time()
+        if rl::is_key_pressed(.SPACE) && mouth != none {
+            talks = !talks
+        }
         if rl::is_key_pressed(.RIGHT) {
             chosen = (chosen + 1) % weights.len()
         }
         if rl::is_key_pressed(.LEFT) {
             chosen = (chosen + weights.len() - 1) % weights.len()
         }
-        let step = rl::get_frame_time()
         if rl::is_key_down(.UP) {
             weights[chosen] = clamp01(weights[chosen] + step)
         }
         if rl::is_key_down(.DOWN) {
             weights[chosen] = clamp01(weights[chosen] - step)
         }
-        // The shape of these weights, blended here and sent to the GPU.
+        // The mouth eases towards where the talking has it, so it never snaps.
+        if let m = mouth {
+            let mut wanted: f32 = 0.0
+            if talks {
+                wanted = talking(now)
+            }
+            open += (wanted - open) * clamp01(step * 20.0)
+            weights[m] = open
+        }
+        if let e = eyes {
+            weights[e] = blinking(now)
+        }
+        // The shape of these weights, worked out in place, and sent only if it changed.
         for i in 0..models.len() {
-            let p = mesh.primitive(i)
+            if !morphs[i].blend(weights[..]) {
+                continue
+            }
             let mut m = models[i].mesh_mut(0)
-            m.set_vertices(to_rl(p.morphed_positions(weights[..]))[..])
-            let normals = p.morphed_normals(weights[..])
-            if normals.len() > 0 {
-                m.set_normals(to_rl(normals)[..])
+            copy_to_rl(morphs[i].positions(), &mut vertices)
+            m.set_vertices(vertices[..morphs[i].vertex_count()])
+            if morphs[i].normals().len > 0 {
+                copy_to_rl(morphs[i].normals(), &mut normals)
+                m.set_normals(normals[..morphs[i].vertex_count()])
             }
         }
 
-        rl::update_camera(&mut camera, .ORBITAL)
         rl::begin_drawing()
         rl::clear_background(.RAYWHITE)
         rl::begin_mode3_d(camera)
@@ -143,9 +223,10 @@ fn main() {
             if t == chosen {
                 mark = ">"
             }
-            let line = format!("{} {} {}", mark, mesh.target_name(t), weights[t])
+            let line = format!("{} {} {}%", mark, mesh.target_name(t), (weights[t] * 100.0) as i32)
             rl::draw_text(line.as_cstr(), 10, 10 + 24 * t as i32, 20, .DARKGRAY)
         }
+        rl::draw_text("space: talk   left/right: choose a key   up/down: move it", 10, 610, 20, .GRAY)
         rl::end_drawing()
     }
 }

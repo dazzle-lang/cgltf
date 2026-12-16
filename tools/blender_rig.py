@@ -38,7 +38,8 @@ def add(name, data, location):
     return o
 
 
-# A head of two shape keys: Smile lifts its top half a unit, Blink narrows it to half.
+# A head of three shape keys: Smile lifts its top half a unit, Blink narrows it to half, and
+# MouthOpen drops its bottom half a third of a unit, what examples/shapekeys talks with.
 bpy.ops.mesh.primitive_cube_add(size=1.0)
 cube = bpy.context.active_object
 face = cube.data
@@ -55,8 +56,13 @@ for v, point in zip(face.vertices, smile.data):
 blink = head.shape_key_add(name="Blink", from_mix=False)
 for v, point in zip(face.vertices, blink.data):
     point.co = (v.co.x * 0.5, v.co.y, v.co.z)
-# Set, or Blender 5.2's exporter writes its weight as 1.
+mouth = head.shape_key_add(name="MouthOpen", from_mix=False)
+for v, point in zip(face.vertices, mouth.data):
+    if v.co.z < 0:
+        point.co = (v.co.x, v.co.y, v.co.z - 0.3)
+# Set, or Blender 5.2's exporter writes their weights as 1.
 blink.value = 0.0
+mouth.value = 0.0
 
 # An armature of two bones, the arm the root's child, and a body of three rings it skins:
 # the bottom ring the root's, the top the arm's, the middle half each's.

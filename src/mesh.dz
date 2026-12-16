@@ -476,6 +476,7 @@ pub view struct Primitive {
     /// model.mesh_mut(0).set_vertices(to_rl(p.morphed_positions(weights[..]))[..])
     /// ```
     pub fn morphed_positions(&self, weights: &[]f32) -> List<Vec3> {
+        // A program that blends every frame wants `morph`, which reads the keys once.
         let mut out = self.positions()
         for t in 0..self.target_count() {
             if t >= weights.len || weights[t] == 0.0 {
@@ -484,6 +485,12 @@ pub view struct Primitive {
             add_scaled(&mut out, self.target_positions(t), weights[t])
         }
         return out
+    }
+
+    /// Its shape keys read once, to blend every frame without reading the file again:
+    /// what a character's talking mouth wants. See `Morph`.
+    pub fn morph(&self) -> Morph {
+        return Morph(&self)
     }
 
     /// Its normals with its morph targets added in, each by its weight, as
