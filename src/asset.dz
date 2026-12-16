@@ -536,6 +536,10 @@ impl Asset {
             for i in 0..self.d().nodes_count {
                 settle_name(m.nodes[i].name)
                 settle(m.nodes[i].extras.data)
+                let instancing = &m.nodes[i].mesh_gpu_instancing
+                for k in 0..instancing.attributes_count {
+                    settle_name(instancing.attributes[k].name)
+                }
             }
             for i in 0..m.meshes_count {
                 settle_name(m.meshes[i].name)

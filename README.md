@@ -49,7 +49,7 @@ load of the same file:
 |---|---|
 | `Asset` | `load`, `default_scene`, `generator`, `copyright`, `version`, `min_version`, `extensions_used`, `extensions_required`, `extras`; of each kind, scenes, nodes, meshes, materials, lights, cameras and images, one by its index (`mesh(i)`), all of them (`meshes()`), the first of a name (`find_mesh`) and how many (`mesh_count`); the material variants, `variant_count`, `variant_name`, `find_variant` (`KHR_materials_variants`) |
 | `Scene` | `name`, `nodes` (its top), `all_nodes` (its whole tree), `extras` |
-| `Node` | `name`, `parent`, `children`, `descendants`, `find_child`, `translation`, `rotation`, `scale`, `local_transform`, `world_transform`, `world_position`, `world_rotation`, `world_scale`, `mesh`, `weights` (its shape keys'), `skin`, `light`, `camera`, `extras`, `index` |
+| `Node` | `name`, `parent`, `children`, `descendants`, `find_child`, `translation`, `rotation`, `scale`, `local_transform`, `world_transform`, `world_position`, `world_rotation`, `world_scale`, `mesh`, `weights` (its shape keys'), `skin`, `light`, `camera`, its instances (`EXT_mesh_gpu_instancing`): `instance_count`, `instance_transforms`, `instance_world_transforms`, `instance_attribute_names`, `instance_attribute`; `extras`, `index` |
 | `Mesh` | `name`, `primitives`, `bounds`, `nodes` (those that draw it), its morph targets, Blender's shape keys: `target_count`, `target_name`, `find_target`, `weights`; `extras` |
 | `Primitive` | `positions`, `normals`, `tangents`, `texcoords`, `colors`, `indices`, `vertex_count`, `index_count`, `topology`, `bounds`, `material`, `material_in` (a variant's), `attribute_names` and `attribute` (any by its name, Blender's custom `_HEAT` among them, as `Floats`), `extras`; its morph targets, `target_positions`, `target_normals`, `target_tangents`, and itself with them blended in by weights, `morphed_positions` and `morphed_normals`; its skin's `joints` and `joint_weights`, and itself posed by its joints, `skinned_positions` and `skinned_normals` |
 | `Material` | `name`, `base_color`, `metallic`, `roughness`, `emissive`, `alpha_mode`, `alpha_cutoff`, `double_sided`, `unlit`, and the texture of each, `base_color_texture`, `metallic_roughness_texture`, `normal_texture`, `occlusion_texture`, `emissive_texture`, or its image alone, `base_color_image` and the rest; the extensions' `clearcoat`, `transmission`, `volume`, `ior`, `specular`, `sheen`, `iridescence`, `anisotropy`, `dispersion` and `diffuse_transmission`, and any texture, theirs too, by its `TextureKind`: `texture(.ClearcoatNormal)` |
@@ -128,7 +128,12 @@ moves, shape keys among it, as `tests/rig.glb`, from Blender 5.2.
 
 ## What is not bound yet
 
-The old `KHR_materials_pbrSpecularGlossiness`, which `KHR_materials_specular` replaced.
+- Reading a file from memory rather than from a path, and meshes compressed with Draco
+  (`KHR_draco_mesh_compression`) or meshopt (`EXT_meshopt_compression`), which cgltf
+  itself does not decode.
+- An extra that is an array of strings: `Extras::numbers` reads one of numbers.
+- Writing a file.
+- The old `KHR_materials_pbrSpecularGlossiness`, which `KHR_materials_specular` replaced.
 
 ## Beside raylib
 

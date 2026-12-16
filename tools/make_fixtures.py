@@ -162,7 +162,7 @@ features = {
               "copyright": "\u00a9 Dazzle tests", "minVersion": "2.0"},
     "extensionsRequired": ["KHR_texture_transform"],
     "scene": 0,
-    "scenes": [{"name": "Features", "nodes": [0, 1, 2, 3, 4]}],
+    "scenes": [{"name": "Features", "nodes": [0, 1, 2, 3, 4, 5]}],
     "nodes": [
         {"name": "Eye", "camera": 0, "translation": [0, 2, 10]},
         {"name": "Map", "camera": 1, "translation": [0, 50, 0]},
@@ -170,6 +170,15 @@ features = {
         # Two drawing one mesh of shape keys: one at weights of its own, one at the mesh's.
         {"name": "Blob", "mesh": 1, "weights": [0.25, 1]},
         {"name": "Blob.001", "mesh": 1},
+        # Three of the car drawn at once (EXT_mesh_gpu_instancing): the second a unit along
+        # x and a quarter turned round y, the third twice the size, each of its own _ID.
+        {"name": "Cars", "mesh": 0, "translation": [0, 0, 10],
+         "extensions": {"EXT_mesh_gpu_instancing": {"attributes": {
+             "TRANSLATION": fbuf.floats([(0, 0, 0), (1, 0, 0), (0, 0, 0)], "VEC3"),
+             "ROTATION": fbuf.floats([(0, 0, 0, 1), (0, 0.70710678, 0, 0.70710678),
+                                      (0, 0, 0, 1)], "VEC4"),
+             "SCALE": fbuf.floats([(1, 1, 1), (1, 1, 1), (2, 2, 2)], "VEC3"),
+             "_ID": fbuf.floats([(1,), (2,), (3,)], "SCALAR")}}}},
     ],
     # A car painted in its lacquer, blue in its "Night" variant and as it is in "Day".
     "meshes": [{"name": "Body", "primitives": [{
@@ -224,7 +233,8 @@ features = {
                        "KHR_materials_clearcoat", "KHR_materials_transmission",
                        "KHR_materials_volume", "KHR_materials_ior", "KHR_materials_specular",
                        "KHR_materials_sheen", "KHR_materials_iridescence",
-                       "KHR_materials_anisotropy", "KHR_materials_dispersion"],
+                       "KHR_materials_anisotropy", "KHR_materials_dispersion",
+                       "EXT_mesh_gpu_instancing"],
     "extensions": {"KHR_materials_variants": {"variants": [{"name": "Day"},
                                                            {"name": "Night"}]}},
     "materials": [

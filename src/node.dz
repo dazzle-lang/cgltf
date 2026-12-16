@@ -204,6 +204,103 @@ pub view struct Node {
         return Skin(m_asset, native::dzcgltf_skin_index(m_asset.data(), skin))
     }
 
+    /// How many times its mesh is drawn (`EXT_mesh_gpu_instancing`): a forest of one tree
+    /// drawn a thousand times, each instance placed by `instance_transforms`. 0 for a node
+    /// that draws its mesh once, as itself, which Blender's exporter writes unless told
+    /// to with **Data › Scene Graph › GPU Instances**.
+    pub fn instance_count(&self) -> usize {
+        let n = self.at()
+        if n.has_mesh_gpu_instancing == 0 || n.mesh_gpu_instancing.attributes_count == 0 {
+            return 0
+        }
+        return unsafe {
+            n.mesh_gpu_instancing.attributes[0].data[0].count
+        }
+    }
+
+    /// Each instance's transform relative to the node: its own translation, rotation and
+    /// scale, where the file gives them. One draws at the node's world transform times its
+    /// own. Empty for a node of no instances.
+    pub fn instance_transforms(&self) -> List<Mat4> {
+        let n = self.instance_count()
+        let ts = vec3s(self.instance_accessor("TRANSLATION"))
+        let rs = vec4s(self.instance_accessor("ROTATION"), 1.0)
+        let ss = vec3s(self.instance_accessor("SCALE"))
+        let mut out = List<Mat4>()
+        for i in 0..n {
+            let mut m = Mat4::identity()
+            if i < ts.len() {
+                m = Mat4::translation(ts[i])
+            }
+            if i < rs.len() {
+                let r = rs[i]
+                m = m * Quat{ x: r.x, y: r.y, z: r.z, w: r.w }.normalized().to_mat4()
+            }
+            if i < ss.len() {
+                m = m * Mat4::scaling(ss[i])
+            }
+            out.push(m)
+        }
+        return out
+    }
+
+    /// Each instance's world transform: the node's world transform times the instance's.
+    pub fn instance_world_transforms(&self) -> List<Mat4> {
+        let world = self.world_transform()
+        let mut out = self.instance_transforms()
+        for i in 0..out.len() {
+            out[i] = world * out[i]
+        }
+        return out
+    }
+
+    /// The names of what each instance has: `TRANSLATION`, `ROTATION`, `SCALE`, and any
+    /// of the file's own, `_ID` or `_COLOR`, which begin with `_`.
+    pub fn instance_attribute_names(&self) -> List<String> {
+        let n = self.at()
+        let mut out = List<String>()
+        if n.has_mesh_gpu_instancing == 0 {
+            return out
+        }
+        for i in 0..n.mesh_gpu_instancing.attributes_count {
+            let name = unsafe {
+                n.mesh_gpu_instancing.attributes[i].name
+            }
+            out.push(String(m_asset.text(name)))
+        }
+        return out
+    }
+
+    /// The instance attribute named `name`, one value of `width` floats for each instance:
+    /// `node.instance_attribute("_ID")`. `none` for a node without.
+    pub fn instance_attribute(&self, name: &str) -> Floats? {
+        let acc = self.instance_accessor(name)
+        if acc == null {
+            return none
+        }
+        let (values, width) = unpacked(acc)
+        return Floats{ values: values, width: width }
+    }
+
+    /// cgltf's accessor of the instance attribute named `name`; null for none.
+    fn instance_accessor(&self, name: &str) -> ^native::cgltf_accessor in self@asset {
+        let n = self.at()
+        if n.has_mesh_gpu_instancing == 0 {
+            return null
+        }
+        for i in 0..n.mesh_gpu_instancing.attributes_count {
+            let a = unsafe {
+                &n.mesh_gpu_instancing.attributes[i]
+            }
+            if m_asset.text(a.name) == name {
+                return unsafe {
+                    a.data
+                }
+            }
+        }
+        return null
+    }
+
     /// The camera it looks through, down its -z; `none` for a node that is no camera.
     pub fn camera(&self) -> Camera? in self@asset {
         let camera = self.at().camera

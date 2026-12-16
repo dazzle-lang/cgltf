@@ -105,7 +105,8 @@ fn the_asset_says_who_may_use_it_and_what_it_needs() {
         let required = a.extensions_required()
         assert(required.len() == 1 && required[0].as_str() == "KHR_texture_transform")
         let used = a.extensions_used()
-        assert(used.len() == 12 && used[0].as_str() == "KHR_texture_transform")
+        assert(used.len() == 13 && used[0].as_str() == "KHR_texture_transform")
+        assert(used[12].as_str() == "EXT_mesh_gpu_instancing")
     })
 }
 
@@ -288,6 +289,33 @@ fn a_pose_places_every_node_as_an_animation_does() {
         bounce.apply(&mut pose, 2.0)
         assert(about3(pose.translation(car.index()), Vec3{ x: 0.0, y: 2.0, z: 0.0 }))
         assert(about(pose.rotation(map.index()).y, 0.7071068))
+    })
+}
+
+#[test]
+fn a_node_may_draw_its_mesh_many_times() {
+    each_feature(fn(a) {
+        let cars = a.find_node("Cars") or panic!("no node")
+        assert(cars.instance_count() == 3)
+        let names = cars.instance_attribute_names()
+        assert(names.len() == 4 && names[3].as_str() == "_ID")
+        let ids = cars.instance_attribute("_ID") or panic!("no ids")
+        assert(ids.width == 1 && ids.count() == 3 && about(ids.get(2)[0], 3.0))
+        assert(cars.instance_attribute("_COLOR") == none)
+        let local = cars.instance_transforms()
+        assert(local.len() == 3)
+        // The second a unit along x and turned a quarter round y: its x towards -z.
+        let corner = Vec3{ x: 1.0, y: 0.0, z: 0.0 }
+        assert(about3(local[1].transform_point(corner), Vec3{ x: 1.0, y: 0.0, z: -1.0 }))
+        // The third twice the size.
+        assert(about3(local[2].transform_point(corner), Vec3{ x: 2.0, y: 0.0, z: 0.0 }))
+        // In the scene, where the node is, ten along z.
+        let world = cars.instance_world_transforms()
+        assert(about3(world[1].transform_point(corner), Vec3{ x: 1.0, y: 0.0, z: 9.0 }))
+        // A node of no instances draws its mesh once, itself.
+        let car = a.find_node("Car") or panic!("no node")
+        assert(car.instance_count() == 0 && car.instance_transforms().len() == 0)
+        assert(car.instance_attribute_names().len() == 0)
     })
 }
 
