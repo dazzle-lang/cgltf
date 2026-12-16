@@ -45,6 +45,8 @@ face = cube.data
 face.name = "Face"
 bpy.data.objects.remove(cube, do_unlink=True)
 head = add("Head", face, (3.0, 0.0, 1.0))
+# A list of strings, as a script gives one: Blender's UI makes no such property.
+head["tags"] = ["boss", "caf\u00e9"]
 head.shape_key_add(name="Basis")
 smile = head.shape_key_add(name="Smile", from_mix=False)
 for v, point in zip(face.vertices, smile.data):
@@ -116,4 +118,4 @@ add("Eye", camera, (0.0, -10.0, 1.0)).rotation_euler = (math.radians(90.0), 0.0,
 bpy.ops.export_scene.gltf(filepath=str(TESTS / "rig.glb"), export_format="GLB",
                           export_cameras=True, export_animations=True, export_skins=True,
                           export_morph=True, export_morph_normal=True, export_apply=False,
-                          export_yup=True)
+                          export_yup=True, export_extras=True)

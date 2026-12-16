@@ -61,7 +61,7 @@ load of the same file:
 | `Pose` | each node's `translation`, `rotation`, `scale` and `weights`, and the `set_` of each, `local_transform`, `world_transform`, `world_transforms`; `Asset::rest_pose` is the file's |
 | `Light` | `name`, `kind`, `color`, `intensity`, `range`, `cone` (`KHR_lights_punctual`) |
 | `Camera` | `name`, `projection`, `yfov`, `aspect_ratio`, `magnification`, `znear`, `zfar`, `extras` |
-| `Extras` | `number`, `text`, `flag`, `numbers`, `object`, `has`, `keys`, `json` |
+| `Extras` | `number`, `text`, `flag`, `object`, and arrays of each kind: `numbers`, `texts`, `objects`; `has`, `keys`, `json` |
 
 Vectors and matrices are `std`'s, `Vec3`, `Quat` and `Mat4`, so the module depends on no
 engine. `rl::Vector3::from_vec3` and `rl::Matrix::from_mat4` hand them to raylib, and
@@ -102,7 +102,8 @@ Export with File › Export › glTF 2.0. Each Blender object is a node with its
 mesh, light or nothing (an empty); a mesh of several materials is a mesh of several
 primitives. Tick **Include › Custom Properties** to have the objects' custom properties in
 their `extras`: an integer or a float is a `number`, a string a `text`, a boolean a `flag`,
-and a vector or a colour `numbers`. Blender is Z-up and glTF Y-up: the exporter turns the
+a vector or a colour `numbers`, and a list of strings a script gave an object,
+`obj["tags"] = ["boss"]`, `texts`. Blender is Z-up and glTF Y-up: the exporter turns the
 scene so, with **Transform › +Y Up**, which is its default, and Blender's (x, y, z) is read
 as (x, z, -y). Two objects that are linked duplicates draw one mesh, the same `Mesh::index`.
 
@@ -133,7 +134,6 @@ moves, shape keys among it, as `tests/rig.glb`, from Blender 5.2.
 - Reading a file from memory rather than from a path, and meshes compressed with Draco
   (`KHR_draco_mesh_compression`) or meshopt (`EXT_meshopt_compression`), which cgltf
   itself does not decode.
-- An extra that is an array of strings: `Extras::numbers` reads one of numbers.
 - Writing a file.
 - The old `KHR_materials_pbrSpecularGlossiness`, which `KHR_materials_specular` replaced.
 

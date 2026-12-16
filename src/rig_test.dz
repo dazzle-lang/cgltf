@@ -233,6 +233,14 @@ fn an_action_poses_a_skinned_mesh() {
 }
 
 #[test]
+fn blenders_list_of_strings_is_texts() {
+    let a = rig()
+    let head = a.find_node("Head") or panic!("no head")
+    let tags = head.extras().texts("tags") or panic!("no tags")
+    assert(tags.len() == 2 && tags[0].as_str() == "boss" && tags[1].as_str() == "café")
+}
+
+#[test]
 fn blenders_camera_is_a_camera() {
     let a = rig()
     let eye = a.find_node("Eye") or panic!("no eye")

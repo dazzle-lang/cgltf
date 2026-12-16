@@ -89,31 +89,41 @@ pub view struct Extras {
         return none
     }
 
-    /// An array of numbers: a Blender vector or colour property, `[1, 0.5, 0]`.
+    /// An array of numbers: a Blender vector or colour property, `[1, 0.5, 0]`. `none` for
+    /// an array that holds anything else.
     pub fn numbers(&self, key: &str) -> List<f64>? {
-        let (from, _) = value_at(m_json, key) or return none
-        let b = m_json as &[]u8
-        if b[from] != ARRAY {
-            return none
-        }
         let mut out = List<f64>()
-        let mut i = ws(b, from + 1)
-        if i < b.len && b[i] == ARRAY_END {
-            return out
+        for from, to in items_at(m_json, key) or return none {
+            out.push(m_json.cut_bytes(from, to).parse_f64() or return none)
         }
-        while i < b.len {
-            let end = value_end(b, i) or return none
-            out.push(m_json.cut_bytes(i, end).parse_f64() or return none)
-            i = ws(b, end)
-            if i < b.len && b[i] == ARRAY_END {
-                return out
-            }
-            if i >= b.len || b[i] != COMMA {
+        return out
+    }
+
+    /// An array of text, each with its escapes read: a list of strings a Blender script
+    /// gave an object, `obj["tags"] = ["boss", "flying"]`. `none` for an array that holds
+    /// anything else.
+    pub fn texts(&self, key: &str) -> List<String>? {
+        let mut out = List<String>()
+        for from, to in items_at(m_json, key) or return none {
+            if (m_json as &[]u8)[from] != QUOTE {
                 return none
             }
-            i = ws(b, i + 1)
+            out.push(decoded(m_json, from, to) or return none)
         }
-        return none
+        return out
+    }
+
+    /// An array of objects, each read as these are: `[{"x": 1}, {"x": 2}]`, a list of
+    /// spawn points or waypoints. `none` for an array that holds anything else.
+    pub fn objects(&self, key: &str) -> List<Extras>? in self@json {
+        let mut out = List<Extras>()
+        for from, to in items_at(m_json, key) or return none {
+            if (m_json as &[]u8)[from] != OPEN {
+                return none
+            }
+            out.push(Extras(m_json.cut_bytes(from, to)))
+        }
+        return out
     }
 
     /// An object, read as these are: a Blender property group, or a property of the API's.
@@ -235,6 +245,34 @@ fn value_at(json: &str, key: &str) -> (usize, usize)? {
     return none
 }
 
+/// Where each item of the top-level `key`'s array starts and ends; `none` for a key whose
+/// value is no array, or one that does not parse.
+fn items_at(json: &str, key: &str) -> List<(usize, usize)>? {
+    let (from, _) = value_at(json, key) or return none
+    let b = json as &[]u8
+    if b[from] != ARRAY {
+        return none
+    }
+    let mut out = List<(usize, usize)>()
+    let mut i = ws(b, from + 1)
+    if i < b.len && b[i] == ARRAY_END {
+        return out
+    }
+    while i < b.len {
+        let end = value_end(b, i) or return none
+        out.push((i, end))
+        i = ws(b, end)
+        if i < b.len && b[i] == ARRAY_END {
+            return out
+        }
+        if i >= b.len || b[i] != COMMA {
+            return none
+        }
+        i = ws(b, i + 1)
+    }
+    return none
+}
+
 /// Whether the string from `from` to `to`, its quotes included, is `key`.
 fn key_is(json: &str, from: usize, to: usize, key: &str) -> bool {
     let raw = json.cut_bytes(from + 1, to - 1)
@@ -299,9 +337,11 @@ fn unescape(b: &[]u8, from: usize, end: usize, out: &mut List<u8>) -> bool kills
                 }
             }
             utf8(out, point)
-        } else {
+        } else if e == QUOTE || e == BACKSLASH || e == 47 {
             // `\"`, `\\` and `\/` are the character itself.
             out.push(e)
+        } else {
+            return false
         }
     }
     return true

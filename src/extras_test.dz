@@ -19,6 +19,9 @@ fn each_kind_of_property_is_read_as_what_it_is() {
         assert(said(&x, "kind").as_str() == "hero" && x.flag("boss") == false)
         assert(said(&x, "note").as_str() == "say \"hi\"\n")
         assert(x.has("tags") && !x.has("mana") && x.number("mana") == none)
+        let tags = x.texts("tags") or panic!("no tags")
+        assert(tags.len() == 2 && tags[0].as_str() == "a" && tags[1].as_str() == "b")
+        assert(x.numbers("tags") == none && x.texts("health") == none)
         // Asked for as another kind, a property is none.
         assert(x.number("kind") == none && x.text("health") == none && x.flag("health") == none)
         let loot = x.object("loot") or panic!("no loot")
@@ -42,6 +45,30 @@ fn an_array_of_numbers_is_a_vector() {
     let empty = x.numbers("empty") or panic!("no empty")
     assert(empty.len() == 0)
     assert(x.numbers("mixed") == none && x.number("tint") == none)
+}
+
+#[test]
+fn an_array_of_text_is_read_with_its_escapes() {
+    let x = Extras(`{"tags": ["boss", "say \"hi\"", "caf\u00e9"], "none": [], "mixed": ["a", 1], "bad": ["\q"]}`)
+    let tags = x.texts("tags") or panic!("no tags")
+    assert(tags.len() == 3 && tags[0].as_str() == "boss")
+    assert(tags[1].as_str() == `say "hi"` && tags[2].as_str() == "café")
+    let none_at_all = x.texts("none") or panic!("no empty")
+    assert(none_at_all.len() == 0)
+    // An array of anything else, or of an escape JSON has not, is none.
+    assert(x.texts("mixed") == none)
+    assert(x.texts("missing") == none)
+    assert(x.texts("bad") == none)
+    assert(x.text("tags") == none)
+}
+
+#[test]
+fn an_array_of_objects_is_read_object_by_object() {
+    let x = Extras(`{"spawns": [{"x": 1, "kind": "goblin"}, {"x": 2}], "mixed": [{}, 3]}`)
+    let spawns = x.objects("spawns") or panic!("no spawns")
+    assert(spawns.len() == 2 && spawns[1].number("x") == 2.0)
+    assert(said(&spawns[0], "kind").as_str() == "goblin" && !spawns[1].has("kind"))
+    assert(x.objects("mixed") == none && x.objects("none") == none)
 }
 
 #[test]
