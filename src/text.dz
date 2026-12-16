@@ -1,0 +1,36 @@
+/// Text of the asset's made UTF-8, in place: when it is not, each byte past ASCII becomes `?`.
+fn settle(p: ^mut i8) {
+    if p == null {
+        return
+    }
+    let bytes = unsafe {
+        p as ^u8 as &cstr as &str as &[]u8
+    }
+    if String::from_utf8(bytes) != none {
+        return
+    }
+    for i in 0..bytes.len {
+        unsafe {
+            if p[i] < 0 {
+                p[i] = '?' as i8
+            }
+        }
+    }
+}
+
+/// The bytes from `from` to `to` made UTF-8, in place, as `settle` makes text.
+fn settle_bytes(p: ^mut u8, from: usize, to: usize) {
+    let bytes = unsafe {
+        p[from..to]
+    }
+    if String::from_utf8(bytes) != none {
+        return
+    }
+    for i in from..to {
+        unsafe {
+            if p[i] >= 128 {
+                p[i] = 63
+            }
+        }
+    }
+}

@@ -1,0 +1,7 @@
+# Written by `dz`: the commit each git source is pinned to (spec §3.2). Check it
+# in, so that every machine builds the same code. Delete an entry to resolve its
+# version again.
+
+git = [
+    { url = "https://github.com/jkuhlmann/cgltf", version = "1.15", commit = "360db1a95480fe102ae9c69b27c5d101167ff5ba" },
+]

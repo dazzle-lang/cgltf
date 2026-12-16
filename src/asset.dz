@@ -1,0 +1,332 @@
+/// What went wrong reading a glTF file: the `code` of the `Error` that `Asset::load` returns,
+/// so `e.code == GltfError::NotFound as u32` tells a missing file from the rest.
+pub enum GltfError : u32 {
+    /// Nothing is at the path, or a file it names is missing: a `.gltf`'s `.bin`.
+    NotFound = 1
+    /// The file is there and could not be read.
+    Io
+    /// Neither JSON nor a `.glb`.
+    UnknownFormat
+    /// The file ends early, or a buffer is shorter than what reads it.
+    TooShort
+    /// The JSON does not parse.
+    InvalidJson
+    /// The JSON parses, and is not glTF 2.0 as its specification writes it: an index past its
+    /// array, an accessor past its buffer.
+    InvalidGltf
+    /// glTF 1.0, which is another format.
+    Legacy
+    /// Memory ran out.
+    OutOfMemory
+}
+
+/// A glTF 2.0 file, `.gltf` or `.glb`, read whole and checked, freed when it goes out of
+/// scope (`cgltf_free`). What it holds, its scenes, nodes, meshes, materials, lights and
+/// images, are views of it, numbered as the file numbers them, so a node's `index` is the
+/// same on each load of the same file.
+///
+/// ```dz
+/// let level = gltf::Asset::load("level.glb") or { e -> panic!("{}", e.message) }
+/// for node in level.nodes() {
+///     let at = node.world_position()
+///     println!("{} at {}, {}, {}", node.name(), at.x, at.y, at.z)
+/// }
+/// ```
+pub struct Asset {
+    m: ^mut native::cgltf_data
+    /// The folder of the file it was read from, `"levels/"`, which its images are named in.
+    m_folder: String
+}
+
+impl Asset {
+    /// Read a `.gltf` or a `.glb`: a `.gltf`'s buffers too, from the files it names beside it
+    /// or the `data:` URIs it holds. Images are not read: `Image::uri` names a file, and
+    /// `Image::bytes` are those a `.glb` holds.
+    pub fn load(path: &str) !-> Asset {
+        let c_path = String(path)
+        let options = native::cgltf_options{}
+        let mut data: ^mut native::cgltf_data = null
+        let parsed = native::dzcgltf_parse_file(&options, c_path.as_cstr(), &mut data)
+        if parsed != .cgltf_result_success {
+            return error(code_of(parsed) as u32, "cannot read {}: {}", path, why(parsed))
+        }
+        // From here the asset frees what was read, on every return.
+        let asset = Asset{ m: data, m_folder: folder_of(path) }
+        let loaded = native::dzcgltf_load_buffers(&options, data, c_path.as_cstr())
+        if loaded != .cgltf_result_success {
+            return error(code_of(loaded) as u32, "cannot read {}'s buffers: {}", path, why(loaded))
+        }
+        let valid = native::dzcgltf_validate(data)
+        if valid != .cgltf_result_success {
+            return error(code_of(valid) as u32, "{} is not valid glTF: {}", path, why(valid))
+        }
+        asset.settle_text()
+        return asset
+    }
+
+    /// The program that wrote the file, `"Khronos glTF Blender I/O v4.2.83"`; empty if it
+    /// does not say.
+    pub fn generator(&self) -> &str in self@* {
+        return self.text(self.d().asset.generator)
+    }
+
+    /// The file's own custom properties.
+    pub fn extras(&self) -> Extras in self@* {
+        return self.extras_of(&self.d().extras)
+    }
+
+    /// How many scenes the file holds.
+    pub fn scene_count(&self) -> usize {
+        return self.d().scenes_count
+    }
+
+    /// The `index`th scene.
+    pub fn scene(&self, index: usize) -> Scene in self {
+        return Scene(&self, index)
+    }
+
+    /// The scene the file says to show, else its first: `none` in a file of no scene, which
+    /// is a library of meshes and materials.
+    pub fn default_scene(&self) -> Scene? in self {
+        if self.d().scene != null {
+            return Scene(&self, native::dzcgltf_scene_index(m, self.d().scene))
+        }
+        if self.d().scenes_count > 0 {
+            return Scene(&self, 0)
+        }
+        return none
+    }
+
+    /// How many nodes the file holds, in every scene and in none.
+    pub fn node_count(&self) -> usize {
+        return self.d().nodes_count
+    }
+
+    /// The `index`th node.
+    pub fn node(&self, index: usize) -> Node in self {
+        return Node(&self, index)
+    }
+
+    /// Every node of the file, in the file's order: in every scene and in none, parents and
+    /// children alike. `Scene::nodes` is a scene's top level.
+    pub fn nodes(&self) -> Nodes in self {
+        return Nodes(&self, .All{})
+    }
+
+    /// The first node named `name`: the name of a Blender object.
+    pub fn find_node(&self, name: &str) -> Node? in self {
+        for i in 0..self.d().nodes_count {
+            let node = Node(&self, i)
+            if node.name() == name {
+                return node
+            }
+        }
+        return none
+    }
+
+    /// How many meshes the file holds. Several nodes may draw one mesh.
+    pub fn mesh_count(&self) -> usize {
+        return self.d().meshes_count
+    }
+
+    /// The `index`th mesh.
+    pub fn mesh(&self, index: usize) -> Mesh in self {
+        return Mesh(&self, index)
+    }
+
+    /// How many materials the file holds.
+    pub fn material_count(&self) -> usize {
+        return self.d().materials_count
+    }
+
+    /// The `index`th material.
+    pub fn material(&self, index: usize) -> Material in self {
+        return Material(&self, index)
+    }
+
+    /// How many lights the file holds (`KHR_lights_punctual`).
+    pub fn light_count(&self) -> usize {
+        return self.d().lights_count
+    }
+
+    /// The `index`th light.
+    pub fn light(&self, index: usize) -> Light in self {
+        return Light(&self, index)
+    }
+
+    /// How many images the file holds or names.
+    pub fn image_count(&self) -> usize {
+        return self.d().images_count
+    }
+
+    /// The `index`th image.
+    pub fn image(&self, index: usize) -> Image in self {
+        return Image(&self, index)
+    }
+
+    /// The folder of the file it was read from, its `/` or its `\` included; empty for the
+    /// current one.
+    pub(module) fn folder(&self) -> String {
+        return m_folder.clone()
+    }
+
+    /// Text of the asset's, which lives as long as it does: a null is empty, and `load` has
+    /// made the rest UTF-8.
+    pub(module) fn text(&self, p: ^mut i8) -> &str in self@* {
+        if p == null {
+            return ""
+        }
+        unsafe {
+            return p as ^u8 as &cstr as &str
+        }
+    }
+
+    /// An object's custom properties. cgltf copies most out, and gives a mesh's as where they
+    /// are in the JSON, which it keeps as long as the asset.
+    pub(module) fn extras_of(&self, e: &native::cgltf_extras) -> Extras in self@* {
+        if e.data != null || !self.in_json(e) {
+            return Extras(self.text(e.data))
+        }
+        let at = self.json_at()
+        unsafe {
+            let bytes = self.d().file_data as ^u8
+            return Extras(bytes[at + e.start_offset..at + e.end_offset] as &str)
+        }
+    }
+
+    /// Where the JSON starts in the file's bytes, which cgltf keeps: a `.glb`'s after its
+    /// header and its first chunk's, 12 and 8 bytes.
+    fn json_at(&self) -> usize {
+        if self.d().file_type == .cgltf_file_type_glb {
+            return 20
+        }
+        return 0
+    }
+
+    /// Whether the extras are where they are in the JSON, as a mesh's are.
+    fn in_json(&self, e: &native::cgltf_extras) -> bool {
+        let d = self.d()
+        return d.file_data != null && e.start_offset < e.end_offset && e.end_offset <= d.json_size
+    }
+
+    /// The data, to read.
+    fn d(&self) -> &native::cgltf_data in self {
+        unsafe {
+            return &m[0]
+        }
+    }
+
+    /// The data, for the views.
+    pub(module) fn data(&self) -> ^mut native::cgltf_data in self {
+        unsafe {
+            return m
+        }
+    }
+
+    /// Every text the views hand out as a `&str` made UTF-8, which a file need not be: a
+    /// byte that is not is read as `?`.
+    fn settle_text(&self) {
+        unsafe {
+            settle(m.asset.generator)
+            settle(m.extras.data)
+            for i in 0..m.scenes_count {
+                settle(m.scenes[i].name)
+                settle(m.scenes[i].extras.data)
+            }
+            for i in 0..self.d().nodes_count {
+                settle(m.nodes[i].name)
+                settle(m.nodes[i].extras.data)
+            }
+            for i in 0..m.meshes_count {
+                settle(m.meshes[i].name)
+                settle(m.meshes[i].extras.data)
+                let e = &m.meshes[i].extras
+                if e.data == null && self.in_json(e) {
+                    let at = self.json_at()
+                    settle_bytes(m.file_data as ^mut u8, at + e.start_offset, at + e.end_offset)
+                }
+            }
+            for i in 0..m.materials_count {
+                settle(m.materials[i].name)
+                settle(m.materials[i].extras.data)
+            }
+            for i in 0..m.lights_count {
+                settle(m.lights[i].name)
+                settle(m.lights[i].extras.data)
+            }
+            for i in 0..m.images_count {
+                settle(m.images[i].name)
+                let uri = m.images[i].uri
+                if uri != null && !self.text(uri).starts_with("data:") {
+                    native::dzcgltf_decode_uri(uri)
+                }
+                settle(uri)
+                settle(m.images[i].mime_type)
+            }
+        }
+    }
+}
+
+impl Drop for Asset {
+    fn drop(&mut self) {
+        // `cgltf_free` takes a null, which is an asset whose load failed.
+        native::dzcgltf_free(m)
+    }
+}
+
+/// The folder of a path, its last `/` or `\` included.
+fn folder_of(path: &str) -> String {
+    let b = path as &[]u8
+    let mut i = b.len
+    while i > 0 {
+        if b[i - 1] == 47 || b[i - 1] == 92 {
+            return String(path.cut_bytes(0, i))
+        }
+        i -= 1
+    }
+    return String("")
+}
+
+/// cgltf's result, as a `GltfError`.
+fn code_of(r: native::cgltf_result) -> GltfError {
+    return switch r {
+        case cgltf_result_file_not_found { .NotFound }
+        case cgltf_result_io_error { .Io }
+        case cgltf_result_unknown_format { .UnknownFormat }
+        case cgltf_result_data_too_short { .TooShort }
+        case cgltf_result_invalid_json { .InvalidJson }
+        case cgltf_result_legacy_gltf { .Legacy }
+        case cgltf_result_out_of_memory { .OutOfMemory }
+        default { .InvalidGltf }
+    }
+}
+
+/// cgltf's result, in words.
+fn why(r: native::cgltf_result) -> String {
+    return switch r {
+        case cgltf_result_file_not_found {
+            String("no such file")
+        }
+        case cgltf_result_io_error {
+            String("the file cannot be read")
+        }
+        case cgltf_result_unknown_format {
+            String("it is neither JSON nor a .glb")
+        }
+        case cgltf_result_data_too_short {
+            String("it ends early")
+        }
+        case cgltf_result_invalid_json {
+            String("the JSON does not parse")
+        }
+        case cgltf_result_legacy_gltf {
+            String("it is glTF 1.0")
+        }
+        case cgltf_result_out_of_memory {
+            String("out of memory")
+        }
+        default {
+            String("an index or a size is out of range")
+        }
+    }
+}

@@ -1,0 +1,101 @@
+# cgltf for Dazzle
+
+[cgltf](https://github.com/jkuhlmann/cgltf) 1.15, the glTF 2.0 reader in one C header, for
+[Dazzle](https://github.com/dazzle-lang/Dazzle). It reads a scene made in Blender, or in any
+editor that writes glTF, object by object: each node's name, its place in the hierarchy, its
+transform, the mesh it draws, its material and its custom properties. A game finds its
+spawn points, its doors and its enemies by name or by property, and gives each the
+components it needs.
+
+```toml
+[dependencies]
+gltf = { git = "https://github.com/dazzle-lang/cgltf", version = "0.1.0" }
+std  = { open = true }
+```
+
+It needs `dz` built from Dazzle's `master` of 2026-12-16 or later, whose import reads
+cgltf's `cgltf_size` as a `usize`.
+
+```dz
+fn main() {
+    let level = gltf::Asset::load("level.glb") or { e ->
+        eprintln!("{}", e.message)
+        return
+    }
+    for node in level.nodes() {
+        let kind = node.extras().text("kind") or continue
+        let at = node.world_position()
+        println!("{} is a {} at {}, {}, {}", node.name(), kind, at.x, at.y, at.z)
+    }
+    let door = level.find_node("Door") or return
+    let mesh = door.mesh() or return
+    let box = mesh.bounds()
+    println!("the door is {} wide", box.size().x)
+}
+```
+
+`dz build` fetches this module and cgltf, at the commits your project's `dazzle.lock` pins,
+and compiles cgltf into your program, on every system Dazzle builds for. cgltf reads the
+file and nothing else: there is no window, no GPU and nothing to install.
+
+## What it reads
+
+An `Asset` is the file, `.gltf` or `.glb`, read whole and checked by cgltf's validator, and
+freed when it goes out of scope. Everything in it is a view of it, which the compiler holds
+to the asset's lifetime, numbered as the file numbers it, so an index is the same on each
+load of the same file:
+
+| | |
+|---|---|
+| `Asset` | `load`, `scene`, `default_scene`, `node`, `nodes`, `find_node`, `mesh`, `material`, `light`, `image`, their counts, `generator`, `extras` |
+| `Scene` | `name`, `nodes` (its top), `extras` |
+| `Node` | `name`, `parent`, `children`, `translation`, `rotation`, `scale`, `local_transform`, `world_transform`, `world_position`, `mesh`, `light`, `extras`, `index` |
+| `Mesh` | `name`, `primitives`, `bounds`, `extras` |
+| `Primitive` | `positions`, `normals`, `tangents`, `texcoords`, `colors`, `indices`, `vertex_count`, `topology`, `bounds`, `material` |
+| `Material` | `name`, `base_color`, `metallic`, `roughness`, `emissive`, `alpha_mode`, `alpha_cutoff`, `double_sided`, `unlit`, and the images of each: `base_color_image`, `metallic_roughness_image`, `normal_image`, `occlusion_image`, `emissive_image` |
+| `Image` | `name`, `mime_type`, `bytes` (what a `.glb` holds), `uri` and `path` (a file beside a `.gltf`) |
+| `Light` | `name`, `kind`, `color`, `intensity`, `range`, `cone` (`KHR_lights_punctual`) |
+| `Extras` | `number`, `text`, `flag`, `numbers`, `object`, `has`, `keys`, `json` |
+
+Vectors and matrices are `std`'s, `Vec3`, `Quat` and `Mat4`, so the module depends on no
+engine. `rl::Vector3::from_vec3` and `rl::Matrix::from_mat4` hand them to raylib, and
+[`examples/viewer`](examples/viewer/src/main.dz) draws a scene with it, each object a model
+of its own. A primitive's arrays are copied out of the file: every kind of number glTF
+allows, normalized or sparse, is read as floats, and indices as `u32`. Images are not
+decoded: their bytes, or their file, are for the program's image library.
+
+**Error handling.** `Asset::load` returns an `Error` whose `code` is a `GltfError`, so
+`e.code == gltf::GltfError::NotFound as u32` tells a missing file from a broken one. An
+index past what the asset holds panics, saying which, as a `List` does.
+
+## From Blender
+
+Export with File › Export › glTF 2.0. Each Blender object is a node with its name, and its
+mesh, light or nothing (an empty); a mesh of several materials is a mesh of several
+primitives. Tick **Include › Custom Properties** to have the objects' custom properties in
+their `extras`: an integer or a float is a `number`, a string a `text`, a boolean a `flag`,
+and a vector or a colour `numbers`. Blender is Z-up and glTF Y-up: the exporter turns the
+scene so, with **Transform › +Y Up**, which is its default.
+
+## What is not bound yet
+
+Animations, skins and morph targets; cameras; the material extensions past
+`KHR_materials_emissive_strength` and `KHR_materials_unlit`, such as clearcoat and
+transmission; and an image the file holds as a `data:` URI, which Blender does not write.
+A program that needs them can still read the file with this module and its animations
+with raylib's `rl::ModelAnimations::load`.
+
+## Beside raylib
+
+raylib compiles its own copy of cgltf into itself, for `LoadModel`. This module's copy has
+its functions renamed, `cgltf_parse` to `dzcgltf_parse`, so a program can use both.
+
+## Versions
+
+| This module | cgltf | Dazzle |
+|---|---|---|
+| 0.1.0 | 1.15 | `master` of 2026-12-16 or later |
+
+## License
+
+MIT, as cgltf is. See [LICENSE](LICENSE).

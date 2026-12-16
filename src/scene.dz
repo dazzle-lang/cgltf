@@ -1,0 +1,44 @@
+/// A scene of the asset: the nodes at its top, whose children are its too. A Blender file's
+/// scene.
+pub view struct Scene {
+    m_asset: &Asset
+    m_index: usize
+
+    tie @asset = m_asset
+
+    pub(module) Scene(asset: &Asset into @asset, index: usize) {
+        m_asset = asset
+        if index >= asset.scene_count() {
+            panic!("the asset has no such scene")
+        }
+        m_index = index
+    }
+
+    /// cgltf's.
+    fn at(&self) -> &native::cgltf_scene in self@asset {
+        unsafe {
+            return &m_asset.data().scenes[m_index]
+        }
+    }
+
+    /// Where the asset holds it, `Asset::scene`'s index.
+    pub fn index(&self) -> usize {
+        return m_index
+    }
+
+    /// Its name; empty if it has none.
+    pub fn name(&self) -> &str in self@asset@* {
+        return m_asset.text(self.at().name)
+    }
+
+    /// Its custom properties: a Blender scene's.
+    pub fn extras(&self) -> Extras in self@asset@* {
+        return m_asset.extras_of(&self.at().extras)
+    }
+
+    /// The nodes at its top, in the file's order: those with no parent. Their children are
+    /// `Node::children`.
+    pub fn nodes(&self) -> Nodes in self@asset {
+        return Nodes(m_asset, .Roots{ scene: m_index })
+    }
+}

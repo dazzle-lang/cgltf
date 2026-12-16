@@ -1,0 +1,200 @@
+/// A node of the asset: an object of the scene, a Blender object. It has a name, a transform
+/// relative to its parent, and may draw a mesh or be a light; one with neither is an empty,
+/// a point to place something at, or a group of its children.
+pub view struct Node {
+    m_asset: &Asset
+    m_index: usize
+
+    tie @asset = m_asset
+
+    pub(module) Node(asset: &Asset into @asset, index: usize) {
+        m_asset = asset
+        if index >= asset.node_count() {
+            panic!("the asset has no such node")
+        }
+        m_index = index
+    }
+
+    /// cgltf's.
+    fn at(&self) -> &native::cgltf_node in self@asset {
+        unsafe {
+            return &m_asset.data().nodes[m_index]
+        }
+    }
+
+    /// Where the asset holds it, `Asset::node`'s index: the same on each load of the file.
+    pub fn index(&self) -> usize {
+        return m_index
+    }
+
+    /// Its name, the Blender object's; empty if it has none.
+    pub fn name(&self) -> &str in self@asset@* {
+        return m_asset.text(self.at().name)
+    }
+
+    /// Its custom properties: a Blender object's, which its exporter writes when Include ›
+    /// Custom Properties is on.
+    pub fn extras(&self) -> Extras in self@asset@* {
+        return m_asset.extras_of(&self.at().extras)
+    }
+
+    /// The node it is a child of; `none` at the top of its scene.
+    pub fn parent(&self) -> Node? in self@asset {
+        let p = self.at().parent
+        if p == null {
+            return none
+        }
+        return Node(m_asset, native::dzcgltf_node_index(m_asset.data(), p))
+    }
+
+    /// How many children it has.
+    pub fn child_count(&self) -> usize {
+        return self.at().children_count
+    }
+
+    /// Its children, in the file's order.
+    pub fn children(&self) -> Nodes in self@asset {
+        return Nodes(m_asset, .Children{ node: m_index })
+    }
+
+    /// Where it is, relative to its parent: `[0, 0, 0]` unless the file says.
+    ///
+    /// A node may give its transform as a matrix instead, which Blender's exporter does not:
+    /// its translation, rotation and scale are then the defaults, and `local_transform` is
+    /// the matrix.
+    pub fn translation(&self) -> Vec3 {
+        let n = self.at()
+        return Vec3{ x: n.translation[0], y: n.translation[1], z: n.translation[2] }
+    }
+
+    /// How it is turned, relative to its parent: none unless the file says.
+    pub fn rotation(&self) -> Quat {
+        let n = self.at()
+        return Quat{ x: n.rotation[0], y: n.rotation[1], z: n.rotation[2], w: n.rotation[3] }
+    }
+
+    /// How it is scaled, relative to its parent: `[1, 1, 1]` unless the file says.
+    pub fn scale(&self) -> Vec3 {
+        let n = self.at()
+        return Vec3{ x: n.scale[0], y: n.scale[1], z: n.scale[2] }
+    }
+
+    /// Its transform relative to its parent: its matrix, or its translation, rotation and
+    /// scale as one.
+    pub fn local_transform(&self) -> Mat4 {
+        let mut out = Mat4{}
+        // A `Mat4` is sixteen floats, column by column, as cgltf writes one.
+        let p: ^mut Mat4 = &mut out
+        unsafe {
+            native::dzcgltf_node_transform_local(self.at(), p as ^mut f32)
+        }
+        return out
+    }
+
+    /// Its transform in the scene: its own, then its parent's and theirs up to the top.
+    pub fn world_transform(&self) -> Mat4 {
+        let mut out = Mat4{}
+        // A `Mat4` is sixteen floats, column by column, as cgltf writes one.
+        let p: ^mut Mat4 = &mut out
+        unsafe {
+            native::dzcgltf_node_transform_world(self.at(), p as ^mut f32)
+        }
+        return out
+    }
+
+    /// Where it is in the scene: the world transform's translation.
+    pub fn world_position(&self) -> Vec3 {
+        return self.world_transform().cols[3].xyz()
+    }
+
+    /// The mesh it draws; `none` for a node that draws nothing.
+    pub fn mesh(&self) -> Mesh? in self@asset {
+        let mesh = self.at().mesh
+        if mesh == null {
+            return none
+        }
+        return Mesh(m_asset, native::dzcgltf_mesh_index(m_asset.data(), mesh))
+    }
+
+    /// The light it is; `none` for a node that is no light.
+    pub fn light(&self) -> Light? in self@asset {
+        let light = self.at().light
+        if light == null {
+            return none
+        }
+        return Light(m_asset, native::dzcgltf_light_index(m_asset.data(), light))
+    }
+}
+
+/// Steps through nodes: `for node in asset.nodes()`, `for child in node.children()`.
+pub view struct Nodes {
+    m_asset: &Asset
+    /// Whose nodes: those of the asset, a node's children, or a scene's top.
+    m_of:    NodesOf
+    m_count: usize
+    m_at:    usize = 0
+
+    tie @asset = m_asset
+
+    pub(module) Nodes(asset: &Asset into @asset, of: NodesOf) {
+        m_asset = asset
+        m_of = of
+        m_count = unsafe {
+            switch of {
+                case All {
+                    asset.data()[0].nodes_count
+                }
+                case Children(c) {
+                    asset.data()[0].nodes[c.node].children_count
+                }
+                case Roots(r) {
+                    asset.data()[0].scenes[r.scene].nodes_count
+                }
+            }
+        }
+    }
+
+    /// How many there are, those stepped through already among them.
+    pub fn len(&self) -> usize {
+        return m_count
+    }
+}
+
+/// Which nodes a `Nodes` steps through.
+pub(module) union NodesOf {
+    All {}
+    /// The children of the node of this index.
+    Children { node: usize }
+    /// The top of the scene of this index.
+    Roots { scene: usize }
+}
+
+impl Iterate for Nodes {
+    type Item = Node
+
+    fn valid(&self) -> bool {
+        return m_at < m_count
+    }
+
+    fn get(&mut self) -> Node in self@asset {
+        let data = m_asset.data()
+        let node = unsafe {
+            switch m_of {
+                case All {
+                    return Node(m_asset, m_at)
+                }
+                case Children(c) {
+                    data[0].nodes[c.node].children[m_at]
+                }
+                case Roots(r) {
+                    data[0].scenes[r.scene].nodes[m_at]
+                }
+            }
+        }
+        return Node(m_asset, native::dzcgltf_node_index(data, node))
+    }
+
+    fn advance(&mut self) {
+        m_at += 1
+    }
+}

@@ -1,0 +1,130 @@
+// A scene made in Blender, read object by object and drawn with raylib: each object a model
+// of its own, placed at its node's transform in the scene and coloured by its material. An
+// object whose custom properties say a `kind` is labelled with it, as a game finds its
+// spawn points and its enemies.
+//
+//   dz run examples/viewer -- level.glb
+
+/// An object of the scene, made into raylib models: one for each of its mesh's primitives.
+#[main_thread]
+fn add_models(node: &gltf::Node, out: &mut List<rl::Model>) kills out@items {
+    let mesh = node.mesh() or return
+    let transform = rl::Matrix::from_mat4(node.world_transform())
+    for p in mesh.primitives() {
+        // raylib numbers a mesh's vertices in 16 bits.
+        if p.vertex_count() > 65535 || p.topology() != gltf::Topology::Triangles {
+            eprintln!("{}: a primitive raylib cannot draw is left out", node.name())
+            continue
+        }
+        let mut vertices = List<rl::Vector3>()
+        for v in p.positions() {
+            vertices.push(rl::Vector3::from_vec3(v))
+        }
+        let mut normals = List<rl::Vector3>()
+        for n in p.normals() {
+            normals.push(rl::Vector3::from_vec3(n))
+        }
+        let mut indices = List<u16>()
+        for i in p.indices() {
+            indices.push(i as u16)
+        }
+        let mut shape = rl::Mesh::from_vertices(vertices[..])
+        if normals.len() == vertices.len() {
+            shape.set_normals(normals[..])
+        }
+        shape.set_indices(indices[..])
+        let mut model = rl::Model::from_mesh(shape)
+        let mut color = Vec4{ x: 1.0, y: 1.0, z: 1.0, w: 1.0 }
+        if let material = p.material() {
+            color = material.base_color()
+        }
+        model.set_material_color(0, .ALBEDO, rl::color_from_normalized(rl::Vector4::from_vec4(color)))
+        model.set_transform(transform)
+        out.push(model)
+    }
+}
+
+/// The middle of what the scene draws, and how far from it its farthest corner is.
+fn extent_of(asset: &gltf::Asset) -> (Vec3, f32) {
+    let mut lo = Vec3{ x: 1.0e30, y: 1.0e30, z: 1.0e30 }
+    let mut hi = Vec3{ x: -1.0e30, y: -1.0e30, z: -1.0e30 }
+    for node in asset.nodes() {
+        let mesh = node.mesh() or continue
+        let b = mesh.bounds()
+        let world = node.world_transform()
+        for corner in [b.min, b.max] {
+            let p = world.transform_point(corner)
+            lo = Vec3{ x: min_of(lo.x, p.x), y: min_of(lo.y, p.y), z: min_of(lo.z, p.z) }
+            hi = Vec3{ x: max_of(hi.x, p.x), y: max_of(hi.y, p.y), z: max_of(hi.z, p.z) }
+        }
+    }
+    if lo.x > hi.x {
+        return (Vec3{}, 1.0)
+    }
+    return ((lo + hi) * 0.5, (hi - lo).length() * 0.5)
+}
+
+fn min_of(a: f32, b: f32) -> f32 {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn max_of(a: f32, b: f32) -> f32 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+#[main_thread]
+fn main() {
+    let args = std::Process::args()
+    let mut path = String("../../tests/scene.glb")
+    if args.len() > 1 {
+        path = args[1].clone()
+    }
+    let asset = gltf::Asset::load(path.as_str()) or { e ->
+        eprintln!("{}", e.message)
+        return
+    }
+    rl::init_window(1024, 640, "glTF viewer")
+    defer rl::close_window()
+    rl::set_target_fps(60)
+
+    let mut models = List<rl::Model>()
+    for node in asset.nodes() {
+        add_models(&node, &mut models)
+    }
+    let (center, radius) = extent_of(&asset)
+    let eye = center + Vec3{ x: 1.2, y: 0.9, z: 1.5 } * radius
+    let mut camera = rl::Camera3D{
+        position: rl::Vector3::from_vec3(eye),
+        target: rl::Vector3::from_vec3(center),
+        up: rl::Vector3{ x: 0.0, y: 1.0, z: 0.0 },
+        fovy: 45.0,
+        projection: .PERSPECTIVE,
+    }
+
+    while !rl::window_should_close() {
+        rl::update_camera(&mut camera, .ORBITAL)
+        rl::begin_drawing()
+        rl::clear_background(.RAYWHITE)
+        rl::begin_mode3_d(camera)
+        for &m in models {
+            m.draw(rl::Vector3{}, 1.0, .WHITE)
+        }
+        rl::draw_grid(20, radius / 5.0)
+        rl::end_mode3_d()
+        // The objects a game would find by their custom properties.
+        for node in asset.nodes() {
+            let kind = node.extras().text("kind") or continue
+            let at = rl::get_world_to_screen(rl::Vector3::from_vec3(node.world_position()), camera)
+            let label = format!("{} ({})", node.name(), kind)
+            rl::draw_text(label.as_cstr(), at.x as i32, at.y as i32, 20, .MAROON)
+        }
+        rl::draw_text(path.as_cstr(), 10, 10, 20, .DARKGRAY)
+        rl::end_drawing()
+    }
+}

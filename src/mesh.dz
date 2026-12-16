@@ -1,0 +1,371 @@
+/// A mesh of the asset, which nodes draw: its shape in primitives, one for each material it
+/// is drawn with. A Blender mesh of three materials is a mesh of three primitives.
+pub view struct Mesh {
+    m_asset: &Asset
+    m_index: usize
+
+    tie @asset = m_asset
+
+    pub(module) Mesh(asset: &Asset into @asset, index: usize) {
+        m_asset = asset
+        if index >= asset.mesh_count() {
+            panic!("the asset has no such mesh")
+        }
+        m_index = index
+    }
+
+    /// cgltf's.
+    fn at(&self) -> &native::cgltf_mesh in self@asset {
+        unsafe {
+            return &m_asset.data().meshes[m_index]
+        }
+    }
+
+    /// Where the asset holds it, `Asset::mesh`'s index: several nodes drawing one mesh give
+    /// the same.
+    pub fn index(&self) -> usize {
+        return m_index
+    }
+
+    /// Its name, the Blender mesh's, which is not its object's; empty if it has none.
+    pub fn name(&self) -> &str in self@asset@* {
+        return m_asset.text(self.at().name)
+    }
+
+    /// Its custom properties: a Blender mesh's, which are not its object's.
+    pub fn extras(&self) -> Extras in self@asset@* {
+        return m_asset.extras_of(&self.at().extras)
+    }
+
+    /// How many primitives it has.
+    pub fn primitive_count(&self) -> usize {
+        return self.at().primitives_count
+    }
+
+    /// The `index`th primitive.
+    pub fn primitive(&self, index: usize) -> Primitive in self@asset {
+        return Primitive(m_asset, m_index, index)
+    }
+
+    /// Its primitives, in the file's order.
+    pub fn primitives(&self) -> Primitives in self@asset {
+        return Primitives(m_asset, m_index)
+    }
+
+    /// The box around all of its primitives, in the mesh's own space: before a node's
+    /// transform.
+    pub fn bounds(&self) -> Bounds {
+        let mut out = Bounds{}
+        for p in self.primitives() {
+            let b = p.bounds()
+            if p.index() == 0 {
+                out = b
+            } else {
+                out = out.joined(b)
+            }
+        }
+        return out
+    }
+}
+
+/// Steps through a mesh's primitives: `for p in mesh.primitives()`.
+pub view struct Primitives {
+    m_asset: &Asset
+    m_mesh:  usize
+    m_at:    usize = 0
+
+    tie @asset = m_asset
+
+    pub(module) Primitives(asset: &Asset into @asset, mesh: usize) {
+        m_asset = asset
+        m_mesh = mesh
+    }
+}
+
+impl Iterate for Primitives {
+    type Item = Primitive
+
+    fn valid(&self) -> bool {
+        return m_at < m_asset.mesh(m_mesh).primitive_count()
+    }
+
+    fn get(&mut self) -> Primitive in self@asset {
+        return Primitive(m_asset, m_mesh, m_at)
+    }
+
+    fn advance(&mut self) {
+        m_at += 1
+    }
+}
+
+/// How a primitive's vertices make its shape.
+pub enum Topology {
+    /// Each three a triangle, which is what Blender's exporter writes.
+    Triangles
+    /// Each vertex a triangle, with the two before it.
+    TriangleStrip
+    /// Each vertex a triangle, with the one before it and the first.
+    TriangleFan
+    /// Each vertex a point.
+    Points
+    /// Each two a line.
+    Lines
+    /// Each vertex a line from the one before, and the last one back to the first.
+    LineLoop
+    /// Each vertex a line from the one before.
+    LineStrip
+}
+
+/// A box, its sides along the axes: what a mesh fills, for collisions and culling.
+pub struct Bounds {
+    pub min: Vec3
+    pub max: Vec3
+}
+
+impl Bounds {
+    /// The middle.
+    pub fn center(&self) -> Vec3 {
+        return (min + max) * 0.5
+    }
+
+    /// How wide, high and deep it is.
+    pub fn size(&self) -> Vec3 {
+        return max - min
+    }
+
+    /// The box around both.
+    pub fn joined(&self, other: Bounds) -> Bounds {
+        return Bounds{
+            min: Vec3{
+                x: min_of(min.x, other.min.x),
+                y: min_of(min.y, other.min.y),
+                z: min_of(min.z, other.min.z),
+            },
+            max: Vec3{
+                x: max_of(max.x, other.max.x),
+                y: max_of(max.y, other.max.y),
+                z: max_of(max.z, other.max.z),
+            },
+        }
+    }
+}
+
+fn min_of(a: f32, b: f32) -> f32 {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn max_of(a: f32, b: f32) -> f32 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+/// A primitive of a mesh: vertices drawn with one material. Its arrays are copied out of the
+/// asset, one for each attribute: `positions()[i]`, `normals()[i]` and `texcoords()[i]` are
+/// the `i`th vertex's.
+pub view struct Primitive {
+    m_asset: &Asset
+    m_mesh:  usize
+    m_index: usize
+
+    tie @asset = m_asset
+
+    pub(module) Primitive(asset: &Asset into @asset, mesh: usize, index: usize) {
+        m_asset = asset
+        if index >= asset.mesh(mesh).primitive_count() {
+            panic!("the mesh has no such primitive")
+        }
+        m_mesh = mesh
+        m_index = index
+    }
+
+    /// cgltf's.
+    fn at(&self) -> &native::cgltf_primitive in self@asset {
+        unsafe {
+            return &m_asset.data().meshes[m_mesh].primitives[m_index]
+        }
+    }
+
+    /// The attribute's accessor, null if it has none.
+    fn attribute(
+        &self,
+        kind: native::cgltf_attribute_type,
+        set: i32
+    ) -> ^native::cgltf_accessor in self@asset {
+        unsafe {
+            return native::dzcgltf_find_accessor(self.at(), kind, set)
+        }
+    }
+
+    /// Which of its mesh's primitives it is.
+    pub fn index(&self) -> usize {
+        return m_index
+    }
+
+    /// The material it is drawn with; `none` for glTF's default, a white with no texture.
+    pub fn material(&self) -> Material? in self@asset {
+        let material = self.at().material
+        if material == null {
+            return none
+        }
+        return Material(m_asset, native::dzcgltf_material_index(m_asset.data(), material))
+    }
+
+    /// How its vertices make its shape.
+    pub fn topology(&self) -> Topology {
+        return switch self.at().type {
+            case cgltf_primitive_type_points { .Points }
+            case cgltf_primitive_type_lines { .Lines }
+            case cgltf_primitive_type_line_loop { .LineLoop }
+            case cgltf_primitive_type_line_strip { .LineStrip }
+            case cgltf_primitive_type_triangle_strip { .TriangleStrip }
+            case cgltf_primitive_type_triangle_fan { .TriangleFan }
+            default { .Triangles }
+        }
+    }
+
+    /// How many vertices it has.
+    pub fn vertex_count(&self) -> usize {
+        let p = self.attribute(.cgltf_attribute_type_position, 0)
+        if p == null {
+            return 0
+        }
+        return unsafe {
+            p[0].count
+        }
+    }
+
+    /// Each vertex's position, in the mesh's own space.
+    pub fn positions(&self) -> List<Vec3> {
+        return vec3s(self.attribute(.cgltf_attribute_type_position, 0))
+    }
+
+    /// Each vertex's normal; empty for a primitive with none.
+    pub fn normals(&self) -> List<Vec3> {
+        return vec3s(self.attribute(.cgltf_attribute_type_normal, 0))
+    }
+
+    /// Each vertex's tangent, `w` the sign of its bitangent; empty for a primitive with none.
+    pub fn tangents(&self) -> List<Vec4> {
+        return vec4s(self.attribute(.cgltf_attribute_type_tangent, 0), 1.0)
+    }
+
+    /// Each vertex's texture coordinates of the `set`th set, 0 the first: a Blender UV map.
+    /// Empty for a primitive without.
+    pub fn texcoords(&self, set: u32 = 0) -> List<Vec2> {
+        let floats = unpacked(self.attribute(.cgltf_attribute_type_texcoord, set as i32))
+        let mut out = List<Vec2>()
+        let (values, width) = floats
+        let mut i: usize = 0
+        while i + width <= values.len() && width >= 2 {
+            out.push(Vec2{ x: values[i], y: values[i + 1] })
+            i += width
+        }
+        return out
+    }
+
+    /// Each vertex's colour, linear RGBA from 0 to 1, of the `set`th set: a Blender colour
+    /// attribute. An RGB one has an alpha of 1. Empty for a primitive without.
+    pub fn colors(&self, set: u32 = 0) -> List<Vec4> {
+        return vec4s(self.attribute(.cgltf_attribute_type_color, set as i32), 1.0)
+    }
+
+    /// Which vertices make its shape, by their index: each three a triangle, for
+    /// `Topology::Triangles`. A primitive the file gives no indices draws its vertices in
+    /// order, and these are then `0, 1, 2, …`.
+    pub fn indices(&self) -> List<u32> {
+        let mut out = List<u32>()
+        let acc = self.at().indices
+        if acc == null {
+            for i in 0..self.vertex_count() {
+                out.push(i as u32)
+            }
+            return out
+        }
+        let n = unsafe {
+            acc[0].count
+        }
+        out.resize(n)
+        let dest = unsafe {
+            out[..].ptr as ^mut void
+        }
+        native::dzcgltf_accessor_unpack_indices(acc, dest, 4, n)
+        return out
+    }
+
+    /// The box around its positions, as the file gives it: glTF requires one.
+    pub fn bounds(&self) -> Bounds {
+        let p = self.attribute(.cgltf_attribute_type_position, 0)
+        if p == null {
+            return Bounds{}
+        }
+        let acc = unsafe {
+            &p[0]
+        }
+        if acc.has_min != 0 && acc.has_max != 0 {
+            return Bounds{
+                min: Vec3{ x: acc.min[0], y: acc.min[1], z: acc.min[2] },
+                max: Vec3{ x: acc.max[0], y: acc.max[1], z: acc.max[2] },
+            }
+        }
+        let positions = self.positions()
+        if positions.len() == 0 {
+            return Bounds{}
+        }
+        let mut out = Bounds{ min: positions[0], max: positions[0] }
+        for v in positions {
+            out = out.joined(Bounds{ min: v, max: v })
+        }
+        return out
+    }
+}
+
+/// The accessor's elements as floats, and how many there are to each element: empty for a
+/// null. cgltf reads every kind of number, normalized ones and sparse accessors included.
+fn unpacked(acc: ^native::cgltf_accessor) -> (List<f32>, usize) {
+    let mut out = List<f32>()
+    if acc == null {
+        return (out, 0)
+    }
+    let width = native::dzcgltf_num_components(unsafe {
+        acc[0].type
+    })
+    let n = native::dzcgltf_accessor_unpack_floats(acc, null, 0)
+    out.resize(n)
+    let dest = unsafe {
+        out[..].ptr as ^mut f32
+    }
+    native::dzcgltf_accessor_unpack_floats(acc, dest, n)
+    return (out, width)
+}
+
+fn vec3s(acc: ^native::cgltf_accessor) -> List<Vec3> {
+    let (values, width) = unpacked(acc)
+    let mut out = List<Vec3>()
+    let mut i: usize = 0
+    while i + width <= values.len() && width >= 3 {
+        out.push(Vec3{ x: values[i], y: values[i + 1], z: values[i + 2] })
+        i += width
+    }
+    return out
+}
+
+/// Four to each, a fourth of `w` for an element of three.
+fn vec4s(acc: ^native::cgltf_accessor, w: f32) -> List<Vec4> {
+    let (values, width) = unpacked(acc)
+    let mut out = List<Vec4>()
+    let mut i: usize = 0
+    while i + width <= values.len() && width >= 3 {
+        let mut v = Vec4{ x: values[i], y: values[i + 1], z: values[i + 2], w: w }
+        if width >= 4 {
+            v.w = values[i + 3]
+        }
+        out.push(v)
+        i += width
+    }
+    return out
+}

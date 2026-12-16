@@ -1,0 +1,237 @@
+/// How a material's alpha is drawn.
+pub enum AlphaMode {
+    /// Not at all: the material is solid.
+    Opaque
+    /// A pixel is drawn whole where its alpha is at least `Material::alpha_cutoff`, and not
+    /// at all elsewhere: leaves, fences.
+    Mask
+    /// Blended with what is behind it: glass, smoke.
+    Blend
+}
+
+/// A material of the asset, glTF's metallic-roughness: what a primitive is drawn with. A
+/// Blender material whose Principled BSDF the exporter can read.
+pub view struct Material {
+    m_asset: &Asset
+    m_index: usize
+
+    tie @asset = m_asset
+
+    pub(module) Material(asset: &Asset into @asset, index: usize) {
+        m_asset = asset
+        if index >= asset.material_count() {
+            panic!("the asset has no such material")
+        }
+        m_index = index
+    }
+
+    /// cgltf's.
+    fn at(&self) -> &native::cgltf_material in self@asset {
+        unsafe {
+            return &m_asset.data().materials[m_index]
+        }
+    }
+
+    /// Where the asset holds it, `Asset::material`'s index.
+    pub fn index(&self) -> usize {
+        return m_index
+    }
+
+    /// Its name, the Blender material's; empty if it has none.
+    pub fn name(&self) -> &str in self@asset@* {
+        return m_asset.text(self.at().name)
+    }
+
+    /// Its custom properties.
+    pub fn extras(&self) -> Extras in self@asset@* {
+        return m_asset.extras_of(&self.at().extras)
+    }
+
+    /// Its colour, linear RGBA from 0 to 1, which its base colour image, if it has one, is
+    /// multiplied by: white unless the file says.
+    pub fn base_color(&self) -> Vec4 {
+        let p = &self.at().pbr_metallic_roughness
+        return Vec4{
+            x: p.base_color_factor[0],
+            y: p.base_color_factor[1],
+            z: p.base_color_factor[2],
+            w: p.base_color_factor[3],
+        }
+    }
+
+    /// The image of its colour; `none` for a material of one colour.
+    pub fn base_color_image(&self) -> Image? in self@asset {
+        let i = image_of(m_asset, &self.at().pbr_metallic_roughness.base_color_texture) or return none
+        return Image(m_asset, i)
+    }
+
+    /// How metallic it is, from 0 to 1: 1 unless the file says.
+    pub fn metallic(&self) -> f32 {
+        return self.at().pbr_metallic_roughness.metallic_factor
+    }
+
+    /// How rough it is, from 0, a mirror, to 1: 1 unless the file says.
+    pub fn roughness(&self) -> f32 {
+        return self.at().pbr_metallic_roughness.roughness_factor
+    }
+
+    /// The image of its metal in blue and its roughness in green, which `metallic` and
+    /// `roughness` are multiplied by; `none` for a material without.
+    pub fn metallic_roughness_image(&self) -> Image? in self@asset {
+        let i = image_of(m_asset, &self.at().pbr_metallic_roughness.metallic_roughness_texture) or return none
+        return Image(m_asset, i)
+    }
+
+    /// Its normal map; `none` for a material without.
+    pub fn normal_image(&self) -> Image? in self@asset {
+        let i = image_of(m_asset, &self.at().normal_texture) or return none
+        return Image(m_asset, i)
+    }
+
+    /// Its ambient occlusion, in red; `none` for a material without.
+    pub fn occlusion_image(&self) -> Image? in self@asset {
+        let i = image_of(m_asset, &self.at().occlusion_texture) or return none
+        return Image(m_asset, i)
+    }
+
+    /// The light it gives off, linear RGB, its strength (`KHR_materials_emissive_strength`)
+    /// multiplied in: black unless the file says.
+    pub fn emissive(&self) -> Vec3 {
+        let m = self.at()
+        let mut strength: f32 = 1.0
+        if m.has_emissive_strength != 0 {
+            strength = m.emissive_strength.emissive_strength
+        }
+        let c = Vec3{ x: m.emissive_factor[0], y: m.emissive_factor[1], z: m.emissive_factor[2] }
+        return c * strength
+    }
+
+    /// The image of the light it gives off, which `emissive` is multiplied by; `none` for a
+    /// material without.
+    pub fn emissive_image(&self) -> Image? in self@asset {
+        let i = image_of(m_asset, &self.at().emissive_texture) or return none
+        return Image(m_asset, i)
+    }
+
+    /// How its alpha is drawn.
+    pub fn alpha_mode(&self) -> AlphaMode {
+        return switch self.at().alpha_mode {
+            case cgltf_alpha_mode_mask { .Mask }
+            case cgltf_alpha_mode_blend { .Blend }
+            default { .Opaque }
+        }
+    }
+
+    /// The alpha below which `AlphaMode::Mask` draws nothing: 0.5 unless the file says.
+    pub fn alpha_cutoff(&self) -> f32 {
+        return self.at().alpha_cutoff
+    }
+
+    /// Whether both sides of its triangles are drawn; only the front, counter-clockwise, if
+    /// not. Blender's Backface Culling, unticked.
+    pub fn double_sided(&self) -> bool {
+        return self.at().double_sided != 0
+    }
+
+    /// Whether it is drawn in its colour with no light (`KHR_materials_unlit`): a Blender
+    /// material of an Emission or a Background shader.
+    pub fn unlit(&self) -> bool {
+        return self.at().unlit != 0
+    }
+}
+
+/// An image of the asset, which its materials draw: held in a `.glb`, `bytes`, or a file
+/// beside a `.gltf`, `path`. Neither is decoded: a PNG or a JPEG as it is, for the program's
+/// image library, `rl::Image::load_from_memory` or `rl::Texture::load`.
+pub view struct Image {
+    m_asset: &Asset
+    m_index: usize
+
+    tie @asset = m_asset
+
+    pub(module) Image(asset: &Asset into @asset, index: usize) {
+        m_asset = asset
+        if index >= asset.image_count() {
+            panic!("the asset has no such image")
+        }
+        m_index = index
+    }
+
+    /// cgltf's.
+    fn at(&self) -> &native::cgltf_image in self@asset {
+        unsafe {
+            return &m_asset.data().images[m_index]
+        }
+    }
+
+    /// Where the asset holds it, `Asset::image`'s index.
+    pub fn index(&self) -> usize {
+        return m_index
+    }
+
+    /// Its name; empty if it has none.
+    pub fn name(&self) -> &str in self@asset@* {
+        return m_asset.text(self.at().name)
+    }
+
+    /// Its type, `"image/png"` or `"image/jpeg"`; empty if the file does not say, which it
+    /// need not for a file beside a `.gltf`, whose extension says.
+    pub fn mime_type(&self) -> &str in self@asset@* {
+        return m_asset.text(self.at().mime_type)
+    }
+
+    /// The file it is, as the asset names it: relative to the asset's folder, its `%20`s
+    /// read. Empty for an image the asset holds.
+    pub fn uri(&self) -> &str in self@asset@* {
+        let uri = m_asset.text(self.at().uri)
+        if uri.starts_with("data:") {
+            return ""
+        }
+        return uri
+    }
+
+    /// The file it is, a path to open: `uri` in the asset's folder. `none` for an image the
+    /// asset holds.
+    pub fn path(&self) -> String? {
+        let uri = self.uri()
+        if uri == "" {
+            return none
+        }
+        let mut out = m_asset.folder()
+        out.push_str(uri)
+        return out
+    }
+
+    /// The image's bytes, a PNG or a JPEG as they are, when the asset holds them, as a `.glb`
+    /// does; empty for an image in a file of its own.
+    pub fn bytes(&self) -> &[]u8 in self@asset@* {
+        let view = self.at().buffer_view
+        if view == null {
+            return NOTHING
+        }
+        let data = native::dzcgltf_buffer_view_data(view)
+        if data == null {
+            return NOTHING
+        }
+        unsafe {
+            return data[0..view[0].size]
+        }
+    }
+}
+
+/// No bytes.
+const NOTHING: &[]u8 = "" as &[]u8
+
+/// Which image a texture of a material's draws from.
+fn image_of(asset: &Asset, view: &native::cgltf_texture_view) -> usize? {
+    if view.texture == null {
+        return none
+    }
+    let image = unsafe {
+        view.texture[0].image
+    }
+    if image == null {
+        return none
+    }
+    return native::dzcgltf_image_index(asset.data(), image)
+}

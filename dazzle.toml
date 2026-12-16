@@ -1,0 +1,64 @@
+[module]
+name    = "cgltf"
+version = "0.1.0"
+sources = ["src/**/*.dz"]
+
+# A binding of cgltf 1.15, the glTF 2.0 reader in one C header: a scene made in Blender or
+# any other editor, read node by node, with names, transforms, meshes, materials, lights and
+# custom properties. Programs depend on it, `gltf = { git =
+# "https://github.com/dazzle-lang/cgltf", version = "0.1.0" }`, and call
+# `gltf::Asset::load`; cgltf itself is the private dependency `native`, reached only through
+# this module. A program's own `dazzle.lock` pins the commits this module and cgltf are
+# fetched at (spec §3.2).
+[dependencies]
+std    = { open = true }
+native = { cpp = "cgltf" }
+
+[build]
+output = "static-lib"
+
+# raylib compiles its own copy of cgltf into itself (`rmodels.c`), so a program that uses
+# both would link every cgltf function twice. This copy's functions are renamed, `cgltf_parse`
+# to `dzcgltf_parse`, by defines that reach its source and its header alike, and only them:
+# a module that depends on this one reads no cgltf header of its own (spec §15.1).
+[cpp]
+defines = ["cgltf_accessor_index=dzcgltf_accessor_index",
+    "cgltf_accessor_read_float=dzcgltf_accessor_read_float",
+    "cgltf_accessor_read_index=dzcgltf_accessor_read_index",
+    "cgltf_accessor_read_uint=dzcgltf_accessor_read_uint",
+    "cgltf_accessor_unpack_floats=dzcgltf_accessor_unpack_floats",
+    "cgltf_accessor_unpack_indices=dzcgltf_accessor_unpack_indices",
+    "cgltf_animation_channel_index=dzcgltf_animation_channel_index",
+    "cgltf_animation_index=dzcgltf_animation_index",
+    "cgltf_animation_sampler_index=dzcgltf_animation_sampler_index",
+    "cgltf_buffer_index=dzcgltf_buffer_index",
+    "cgltf_buffer_view_data=dzcgltf_buffer_view_data",
+    "cgltf_buffer_view_index=dzcgltf_buffer_view_index", "cgltf_calc_size=dzcgltf_calc_size",
+    "cgltf_camera_index=dzcgltf_camera_index", "cgltf_component_size=dzcgltf_component_size",
+    "cgltf_copy_extras_json=dzcgltf_copy_extras_json",
+    "cgltf_decode_string=dzcgltf_decode_string", "cgltf_decode_uri=dzcgltf_decode_uri",
+    "cgltf_find_accessor=dzcgltf_find_accessor", "cgltf_free=dzcgltf_free",
+    "cgltf_image_index=dzcgltf_image_index", "cgltf_light_index=dzcgltf_light_index",
+    "cgltf_load_buffer_base64=dzcgltf_load_buffer_base64",
+    "cgltf_load_buffers=dzcgltf_load_buffers", "cgltf_material_index=dzcgltf_material_index",
+    "cgltf_mesh_index=dzcgltf_mesh_index", "cgltf_node_index=dzcgltf_node_index",
+    "cgltf_node_transform_local=dzcgltf_node_transform_local",
+    "cgltf_node_transform_world=dzcgltf_node_transform_world",
+    "cgltf_num_components=dzcgltf_num_components", "cgltf_parse=dzcgltf_parse",
+    "cgltf_parse_file=dzcgltf_parse_file", "cgltf_parse_json=dzcgltf_parse_json",
+    "cgltf_sampler_index=dzcgltf_sampler_index", "cgltf_scene_index=dzcgltf_scene_index",
+    "cgltf_skin_index=dzcgltf_skin_index", "cgltf_texture_index=dzcgltf_texture_index",
+    "cgltf_validate=dzcgltf_validate"]
+
+[cpp.libs.cgltf]
+git          = "https://github.com/jkuhlmann/cgltf"
+version      = "1.15"
+header       = "cgltf.h"
+include_dirs = ["."]
+defines      = ["CGLTF_IMPLEMENTATION"]
+import       = ["cgltf.h"]
+# cgltf keeps no state of its own: each call reads and writes only the data it is given.
+thread_safe  = true
+# Vouches for cgltf: a call that takes a pointer reads or writes through it and keeps
+# nothing, except `cgltf_parse`, whose data holds the bytes it was given (spec §15.1).
+keeps        = ["dzcgltf_parse"]

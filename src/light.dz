@@ -1,0 +1,88 @@
+/// What kind of light a `Light` is.
+pub enum LightKind {
+    /// Light from far away, as the sun's: it shines down the node's -z, from everywhere.
+    Directional
+    /// Light from a point, in every direction.
+    Point
+    /// Light from a point, in a cone down the node's -z.
+    Spot
+}
+
+/// A light (`KHR_lights_punctual`), which a node is: it is where the node is, and points
+/// where the node points. Blender's exporter writes its lights so.
+pub view struct Light {
+    m_asset: &Asset
+    m_index: usize
+
+    tie @asset = m_asset
+
+    pub(module) Light(asset: &Asset into @asset, index: usize) {
+        m_asset = asset
+        if index >= asset.light_count() {
+            panic!("the asset has no such light")
+        }
+        m_index = index
+    }
+
+    /// cgltf's.
+    fn at(&self) -> &native::cgltf_light in self@asset {
+        unsafe {
+            return &m_asset.data().lights[m_index]
+        }
+    }
+
+    /// Where the asset holds it, `Asset::light`'s index.
+    pub fn index(&self) -> usize {
+        return m_index
+    }
+
+    /// Its name; empty if it has none.
+    pub fn name(&self) -> &str in self@asset@* {
+        return m_asset.text(self.at().name)
+    }
+
+    /// Its custom properties.
+    pub fn extras(&self) -> Extras in self@asset@* {
+        return m_asset.extras_of(&self.at().extras)
+    }
+
+    /// What kind it is.
+    pub fn kind(&self) -> LightKind {
+        return switch self.at().type {
+            case cgltf_light_type_directional { .Directional }
+            case cgltf_light_type_spot { .Spot }
+            default { .Point }
+        }
+    }
+
+    /// Its colour, linear RGB from 0 to 1.
+    pub fn color(&self) -> Vec3 {
+        let l = self.at()
+        return Vec3{ x: l.color[0], y: l.color[1], z: l.color[2] }
+    }
+
+    /// How bright it is: candela for a point or a spot, lux for a directional light.
+    pub fn intensity(&self) -> f32 {
+        return self.at().intensity
+    }
+
+    /// How far it reaches; `none` for a light that reaches everywhere, fading with the square
+    /// of the distance, and for a directional light.
+    pub fn range(&self) -> f32? {
+        let r = self.at().range
+        if r <= 0.0 {
+            return none
+        }
+        return r
+    }
+
+    /// A spot's cone: the angle from its axis, in radians, where it starts to fade and where
+    /// it is dark. `none` for a light that is no spot.
+    pub fn cone(&self) -> (f32, f32)? {
+        let l = self.at()
+        if l.type != .cgltf_light_type_spot {
+            return none
+        }
+        return (l.spot_inner_cone_angle, l.spot_outer_cone_angle)
+    }
+}

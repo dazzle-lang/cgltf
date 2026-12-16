@@ -1,0 +1,68 @@
+// Custom properties: the test scene's player, which has one of each kind, and JSON written
+// here for what a file may hold that Blender does not write.
+
+/// The text `key` names, `"<none>"` for none.
+fn said(x: &Extras, key: &str) -> String {
+    return x.text(key) or String("<none>")
+}
+
+#[test]
+fn each_kind_of_property_is_read_as_what_it_is() {
+    for path in ["tests/scene.gltf", "tests/scene.glb"] {
+        let asset = Asset::load(path) or { e ->
+            panic!("{}", e.message)
+        }
+        let player = asset.find_node("Player") or panic!("no player")
+        let x = player.extras()
+        assert(x.number("health") == 100.0 && x.number("speed") == 4.5)
+        assert(x.number("lives") == -2.0)
+        assert(said(&x, "kind").as_str() == "hero" && x.flag("boss") == false)
+        assert(said(&x, "note").as_str() == "say \"hi\"\n")
+        assert(x.has("tags") && !x.has("mana") && x.number("mana") == none)
+        // Asked for as another kind, a property is none.
+        assert(x.number("kind") == none && x.text("health") == none && x.flag("health") == none)
+        let loot = x.object("loot") or panic!("no loot")
+        assert(loot.number("gold") == 7.0 && said(&loot, "kind").as_str() == "coins")
+        let keys = x.keys()
+        assert(keys.len() == 8 && keys[0].as_str() == "health" && keys[7].as_str() == "lives")
+        let mesh = player.mesh() or panic!("no mesh")
+        assert(mesh.extras().is_empty())
+        let floor = asset.mesh(1)
+        assert(floor.extras().flag("walkable") == true)
+        let sword = asset.find_node("Sword") or panic!("no sword")
+        assert(sword.extras().is_empty() && sword.extras().json() == "")
+    }
+}
+
+#[test]
+fn an_array_of_numbers_is_a_vector() {
+    let x = Extras("{\"tint\": [1, 0.5, 0], \"empty\": [], \"mixed\": [1, \"a\"]}")
+    let tint = x.numbers("tint") or panic!("no tint")
+    assert(tint.len() == 3 && tint[1] == 0.5)
+    let empty = x.numbers("empty") or panic!("no empty")
+    assert(empty.len() == 0)
+    assert(x.numbers("mixed") == none && x.number("tint") == none)
+}
+
+#[test]
+fn escapes_are_read_in_keys_and_text() {
+    let x = Extras("{\"caf\\u00e9\": \"\\u00e9t\\u00e9 \\ud83d\\ude00\", \"a\\/b\": \"x\\\\y\"}")
+    assert(said(&x, "café").as_str() == "été 😀")
+    assert(said(&x, "a/b").as_str() == "x\\y")
+}
+
+#[test]
+fn a_value_holding_brackets_and_quotes_is_stepped_over() {
+    let x = Extras("{ \"a\" : { \"b\": [1, {\"c\": \"}]\"}] } , \"d\" : 2 }")
+    assert(x.number("d") == 2.0)
+    let a = x.object("a") or panic!("no a")
+    assert(a.numbers("b") == none && a.has("b"))
+}
+
+#[test]
+fn json_that_is_no_object_has_no_properties() {
+    for json in ["", "[1, 2]", "{", "{\"a\" 1}", "{\"a\": }"] {
+        let x = Extras(json)
+        assert(x.number("a") == none && x.keys().len() == 0)
+    }
+}

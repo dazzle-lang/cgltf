@@ -1,0 +1,132 @@
+# Writes the test scene, tests/scene.gltf and tests/scene.glb, from one description: the
+# shape Blender's exporter gives a level, with named objects, a parent and a child, custom
+# properties ("extras"), a light, two materials and a texture. Blender is not needed to run
+# the tests, so the files are made here and committed; run this again after changing it.
+#
+#   python3 tools/make_fixtures.py
+
+import base64
+import json
+import struct
+import zlib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent / "tests"
+
+
+def png(width, height, rgba):
+    """An RGBA PNG of one colour."""
+    row = b"\x00" + bytes(rgba) * width
+    raw = row * height
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw))
+            + chunk(b"IEND", b""))
+
+
+class Buffer:
+    def __init__(self):
+        self.data = bytearray()
+        self.views = []
+        self.accessors = []
+
+    def view(self, data, target=None):
+        while len(self.data) % 4:
+            self.data.append(0)
+        v = {"buffer": 0, "byteOffset": len(self.data), "byteLength": len(data)}
+        if target:
+            v["target"] = target
+        self.data += data
+        self.views.append(v)
+        return len(self.views) - 1
+
+    def floats(self, rows, kind):
+        flat = [x for row in rows for x in row]
+        view = self.view(struct.pack("<%df" % len(flat), *flat), 34962)
+        width = len(rows[0])
+        acc = {"bufferView": view, "componentType": 5126, "count": len(rows), "type": kind}
+        if kind == "VEC3":
+            acc["min"] = [min(r[i] for r in rows) for i in range(width)]
+            acc["max"] = [max(r[i] for r in rows) for i in range(width)]
+        self.accessors.append(acc)
+        return len(self.accessors) - 1
+
+    def indices(self, values):
+        view = self.view(struct.pack("<%dH" % len(values), *values), 34963)
+        self.accessors.append({"bufferView": view, "componentType": 5123,
+                               "count": len(values), "type": "SCALAR"})
+        return len(self.accessors) - 1
+
+
+buf = Buffer()
+tri = {
+    "POSITION": buf.floats([(0, 0, 0), (1, 0, 0), (0, 2, 0)], "VEC3"),
+    "NORMAL": buf.floats([(0, 0, 1)] * 3, "VEC3"),
+    "TEXCOORD_0": buf.floats([(0, 0), (1, 0), (0, 1)], "VEC2"),
+}
+tri_indices = buf.indices([0, 1, 2])
+quad = {
+    "POSITION": buf.floats([(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)], "VEC3"),
+    "NORMAL": buf.floats([(0, 1, 0)] * 4, "VEC3"),
+    "COLOR_0": buf.floats([(1, 0, 0, 1), (0, 1, 0, 1), (0, 0, 1, 1), (1, 1, 1, 1)], "VEC4"),
+}
+quad_indices = buf.indices([0, 2, 1, 0, 3, 2])
+image_view = buf.view(png(2, 2, (255, 0, 0, 255)))
+
+gltf = {
+    "asset": {"version": "2.0", "generator": "dazzle-lang/cgltf tests"},
+    "extensionsUsed": ["KHR_lights_punctual"],
+    "extensions": {"KHR_lights_punctual": {"lights": [
+        {"name": "Sun", "type": "point", "color": [1, 0.5, 0.25], "intensity": 20,
+         "range": 30},
+    ]}},
+    "scene": 0,
+    "scenes": [{"name": "Level", "nodes": [0, 1, 3], "extras": {"gravity": -9.8}}],
+    "nodes": [
+        {"name": "Floor", "mesh": 1, "scale": [10, 1, 10], "extras": {"kind": "ground"}},
+        {"name": "Player", "mesh": 0, "translation": [1, 2, 3],
+         "rotation": [0, 0.7071068, 0, 0.7071068], "children": [2],
+         "extras": {"health": 100, "speed": 4.5, "kind": "hero", "boss": False,
+                    "loot": {"gold": 7, "kind": "coins"}, "tags": ["a", "b"],
+                    "note": "say \"hi\"\n", "lives": -2}},
+        {"name": "Sword", "translation": [0, 1, 0]},
+        {"name": "Lamp", "translation": [0, 5, 0],
+         "extensions": {"KHR_lights_punctual": {"light": 0}}},
+    ],
+    "meshes": [
+        {"name": "Triangle", "primitives": [
+            {"attributes": tri, "indices": tri_indices, "material": 0}]},
+        {"name": "Quad", "extras": {"walkable": True}, "primitives": [
+            {"attributes": quad, "indices": quad_indices, "material": 1}]},
+    ],
+    "materials": [
+        {"name": "Red", "pbrMetallicRoughness": {
+            "baseColorFactor": [1, 0, 0, 1], "metallicFactor": 0.25, "roughnessFactor": 0.75,
+            "baseColorTexture": {"index": 0}}},
+        {"name": "Ground", "pbrMetallicRoughness": {"baseColorFactor": [0.5, 0.5, 0.5, 1]},
+         "emissiveFactor": [0, 0.5, 0], "doubleSided": True},
+    ],
+    "textures": [{"source": 0}],
+    "images": [{"name": "red", "bufferView": image_view, "mimeType": "image/png"}],
+    "bufferViews": buf.views,
+    "accessors": buf.accessors,
+}
+
+data = bytes(buf.data)
+embedded = dict(gltf, buffers=[{"byteLength": len(data), "uri":
+    "data:application/octet-stream;base64," + base64.b64encode(data).decode()}])
+(HERE / "scene.gltf").write_text(json.dumps(embedded, indent=1) + "\n")
+
+binary = dict(gltf, buffers=[{"byteLength": len(data)}])
+text = json.dumps(binary, separators=(",", ":")).encode()
+text += b" " * (-len(text) % 4)
+data += b"\x00" * (-len(data) % 4)
+body = (struct.pack("<II", len(text), 0x4E4F534A) + text
+        + struct.pack("<II", len(data), 0x004E4942) + data)
+(HERE / "scene.glb").write_bytes(struct.pack("<III", 0x46546C67, 2, 12 + len(body)) + body)
+
+(HERE / "broken.gltf").write_text('{"asset": {"version": "2.0"}, "nodes": [\n')
