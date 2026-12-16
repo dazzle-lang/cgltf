@@ -47,14 +47,15 @@ load of the same file:
 
 | | |
 |---|---|
-| `Asset` | `load`, `default_scene`, `generator`, `extras`; of each kind, scenes, nodes, meshes, materials, lights and images, one by its index (`mesh(i)`), all of them (`meshes()`), the first of a name (`find_mesh`) and how many (`mesh_count`) |
+| `Asset` | `load`, `default_scene`, `generator`, `extras`; of each kind, scenes, nodes, meshes, materials, lights, cameras and images, one by its index (`mesh(i)`), all of them (`meshes()`), the first of a name (`find_mesh`) and how many (`mesh_count`) |
 | `Scene` | `name`, `nodes` (its top), `all_nodes` (its whole tree), `extras` |
-| `Node` | `name`, `parent`, `children`, `descendants`, `find_child`, `translation`, `rotation`, `scale`, `local_transform`, `world_transform`, `world_position`, `world_rotation`, `world_scale`, `mesh`, `light`, `extras`, `index` |
+| `Node` | `name`, `parent`, `children`, `descendants`, `find_child`, `translation`, `rotation`, `scale`, `local_transform`, `world_transform`, `world_position`, `world_rotation`, `world_scale`, `mesh`, `light`, `camera`, `extras`, `index` |
 | `Mesh` | `name`, `primitives`, `bounds`, `nodes` (those that draw it), `extras` |
 | `Primitive` | `positions`, `normals`, `tangents`, `texcoords`, `colors`, `indices`, `vertex_count`, `topology`, `bounds`, `material` |
 | `Material` | `name`, `base_color`, `metallic`, `roughness`, `emissive`, `alpha_mode`, `alpha_cutoff`, `double_sided`, `unlit`, and the images of each: `base_color_image`, `metallic_roughness_image`, `normal_image`, `occlusion_image`, `emissive_image` |
 | `Image` | `name`, `mime_type`, `bytes` (what a `.glb` holds), `uri` and `path` (a file beside a `.gltf`) |
 | `Light` | `name`, `kind`, `color`, `intensity`, `range`, `cone` (`KHR_lights_punctual`) |
+| `Camera` | `name`, `projection`, `yfov`, `aspect_ratio`, `magnification`, `znear`, `zfar`, `extras` |
 | `Extras` | `number`, `text`, `flag`, `numbers`, `object`, `has`, `keys`, `json` |
 
 Vectors and matrices are `std`'s, `Vec3`, `Quat` and `Mat4`, so the module depends on no
@@ -89,7 +90,7 @@ and `tests/blender/level.gltf`.
 
 ## What is not bound yet
 
-Animations, skins and morph targets; cameras; the material extensions past
+Animations, skins and morph targets; the material extensions past
 `KHR_materials_emissive_strength` and `KHR_materials_unlit`, such as clearcoat and
 transmission; and an image the file holds as a `data:` URI, which Blender does not write.
 A program that needs them can still read the file with this module and its animations

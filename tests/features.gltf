@@ -1,0 +1,75 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "dazzle-lang/cgltf tests"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Features",
+   "nodes": [
+    0,
+    1
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "Eye",
+   "camera": 0,
+   "translation": [
+    0,
+    2,
+    10
+   ]
+  },
+  {
+   "name": "Map",
+   "camera": 1,
+   "translation": [
+    0,
+    50,
+    0
+   ]
+  }
+ ],
+ "cameras": [
+  {
+   "name": "Lens",
+   "type": "perspective",
+   "extras": {
+    "lens": 50
+   },
+   "perspective": {
+    "yfov": 0.75,
+    "aspectRatio": 1.5,
+    "znear": 0.1,
+    "zfar": 100
+   }
+  },
+  {
+   "name": "Top",
+   "type": "orthographic",
+   "orthographic": {
+    "xmag": 8,
+    "ymag": 6,
+    "znear": 0.5,
+    "zfar": 200
+   }
+  },
+  {
+   "name": "Endless",
+   "type": "perspective",
+   "perspective": {
+    "yfov": 1,
+    "znear": 0.01
+   }
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 0,
+   "uri": "data:application/octet-stream;base64,"
+  }
+ ]
+}

@@ -2,6 +2,8 @@
 # shape Blender's exporter gives a level, with named objects, a parent and a child, custom
 # properties ("extras"), a light, two materials and a texture. Blender is not needed to run
 # the tests, so the files are made here and committed; run this again after changing it.
+# It writes tests/features.gltf and tests/features.glb too, which hold one of each thing a
+# level may have past its objects and meshes, so that the scene's counts stay as they are.
 #
 #   python3 tools/make_fixtures.py
 
@@ -116,20 +118,26 @@ gltf = {
     "accessors": buf.accessors,
 }
 
-data = bytes(buf.data)
-embedded = dict(gltf, buffers=[{"byteLength": len(data), "uri":
-    "data:application/octet-stream;base64," + base64.b64encode(data).decode()}])
-(HERE / "scene.gltf").write_text(json.dumps(embedded, indent=1) + "\n")
+def write_both(name, gltf, buf):
+    """`name.gltf`, its buffer a `data:` URI, and `name.glb`, which holds it."""
+    data = bytes(buf.data)
+    embedded = dict(gltf, buffers=[{"byteLength": len(data), "uri":
+        "data:application/octet-stream;base64," + base64.b64encode(data).decode()}])
+    (HERE / (name + ".gltf")).write_bytes((json.dumps(embedded, indent=1) + "\n").encode())
 
-binary = dict(gltf, buffers=[{"byteLength": len(data)}])
-text = json.dumps(binary, separators=(",", ":")).encode()
-text += b" " * (-len(text) % 4)
-data += b"\x00" * (-len(data) % 4)
-body = (struct.pack("<II", len(text), 0x4E4F534A) + text
-        + struct.pack("<II", len(data), 0x004E4942) + data)
-(HERE / "scene.glb").write_bytes(struct.pack("<III", 0x46546C67, 2, 12 + len(body)) + body)
+    binary = dict(gltf, buffers=[{"byteLength": len(data)}])
+    text = json.dumps(binary, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    data += b"\x00" * (-len(data) % 4)
+    body = (struct.pack("<II", len(text), 0x4E4F534A) + text
+            + struct.pack("<II", len(data), 0x004E4942) + data)
+    (HERE / (name + ".glb")).write_bytes(
+        struct.pack("<III", 0x46546C67, 2, 12 + len(body)) + body)
 
-(HERE / "broken.gltf").write_text('{"asset": {"version": "2.0"}, "nodes": [\n')
+
+write_both("scene", gltf, buf)
+
+(HERE / "broken.gltf").write_bytes('{"asset": {"version": "2.0"}, "nodes": [\n'.encode())
 
 # Names as files write them: escaped, as Blender writes every character past ASCII, a pair of
 # escapes for one past the first 65536, and bytes that are no UTF-8, which a file may hold.
@@ -138,3 +146,34 @@ names = (b'{"asset": {"version": "2.0"}, "nodes": ['
          b'{"name": "bad \xff\xfe name"}, {"name": "say \\"hi\\""}, '
          b'{"name": "plain \xc3\xa9"}]}\n')
 (HERE / "names.gltf").write_bytes(names)
+
+# What a level holds past its objects and their meshes, one of each, in
+# tests/features.gltf and tests/features.glb: cameras.
+fbuf = Buffer()
+features = {
+    "asset": {"version": "2.0", "generator": "dazzle-lang/cgltf tests"},
+    "scene": 0,
+    "scenes": [{"name": "Features", "nodes": [0, 1]}],
+    "nodes": [
+        {"name": "Eye", "camera": 0, "translation": [0, 2, 10]},
+        {"name": "Map", "camera": 1, "translation": [0, 50, 0]},
+    ],
+    "cameras": [
+        {"name": "Lens", "type": "perspective", "extras": {"lens": 50},
+         "perspective": {"yfov": 0.75, "aspectRatio": 1.5, "znear": 0.1, "zfar": 100}},
+        {"name": "Top", "type": "orthographic",
+         "orthographic": {"xmag": 8, "ymag": 6, "znear": 0.5, "zfar": 200}},
+        {"name": "Endless", "type": "perspective", "perspective": {"yfov": 1, "znear": 0.01}},
+    ],
+}
+
+
+def finish(gltf, buf):
+    """The buffer's views and accessors in the file, as they stand once all are made."""
+    if buf.views:
+        gltf["bufferViews"] = buf.views
+        gltf["accessors"] = buf.accessors
+    return gltf
+
+
+write_both("features", finish(features, fbuf), fbuf)

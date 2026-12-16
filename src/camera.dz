@@ -1,0 +1,138 @@
+/// How a camera projects what it sees.
+pub enum Projection {
+    /// Far things smaller: `Camera::yfov` and `aspect_ratio`.
+    Perspective
+    /// Far things as near ones: `Camera::magnification`.
+    Orthographic
+}
+
+/// A camera of the asset, which a node looks through: down its own -z, its y up. A Blender
+/// camera, whose object's node turns it as its exporter writes it.
+pub view struct Camera {
+    m_asset: &Asset
+    m_index: usize
+
+    tie @asset = m_asset
+
+    pub(module) Camera(asset: &Asset into @asset, index: usize) {
+        m_asset = asset
+        if index >= asset.camera_count() {
+            panic!("the asset has no such camera")
+        }
+        m_index = index
+    }
+
+    /// cgltf's.
+    fn at(&self) -> &native::cgltf_camera in self@asset {
+        unsafe {
+            return &m_asset.data().cameras[m_index]
+        }
+    }
+
+    /// Where the asset holds it, `Asset::camera`'s index.
+    pub fn index(&self) -> usize {
+        return m_index
+    }
+
+    /// Its name, the Blender camera's, which is not its object's; empty if it has none.
+    pub fn name(&self) -> &str in self@asset@* {
+        return m_asset.text(self.at().name)
+    }
+
+    /// Its custom properties.
+    pub fn extras(&self) -> Extras in self@asset@* {
+        return m_asset.extras_of(&self.at().extras)
+    }
+
+    /// How it projects.
+    pub fn projection(&self) -> Projection {
+        if self.at().type == .cgltf_camera_type_orthographic {
+            return .Orthographic
+        }
+        return .Perspective
+    }
+
+    /// How far it sees from bottom to top, in radians; `none` for an orthographic camera.
+    pub fn yfov(&self) -> f32? {
+        let c = self.at()
+        if c.type != .cgltf_camera_type_perspective {
+            return none
+        }
+        return c.data.perspective.yfov
+    }
+
+    /// Its width over its height; `none` for one that takes the window's, as glTF allows,
+    /// and for an orthographic camera. Blender's is its render size's.
+    pub fn aspect_ratio(&self) -> f32? {
+        let c = self.at()
+        if c.type != .cgltf_camera_type_perspective || c.data.perspective.has_aspect_ratio == 0 {
+            return none
+        }
+        return c.data.perspective.aspect_ratio
+    }
+
+    /// Half the width and half the height of what an orthographic camera sees; `none` for
+    /// a perspective one. Blender's Orthographic Scale is twice the larger.
+    pub fn magnification(&self) -> Vec2? {
+        let c = self.at()
+        if c.type != .cgltf_camera_type_orthographic {
+            return none
+        }
+        return Vec2{ x: c.data.orthographic.xmag, y: c.data.orthographic.ymag }
+    }
+
+    /// How near it starts to see: Blender's Clip Start.
+    pub fn znear(&self) -> f32 {
+        let c = self.at()
+        if c.type == .cgltf_camera_type_orthographic {
+            return c.data.orthographic.znear
+        }
+        return c.data.perspective.znear
+    }
+
+    /// How far it sees: Blender's Clip End. `none` for a perspective camera that sees
+    /// without end, as glTF allows.
+    pub fn zfar(&self) -> f32? {
+        let c = self.at()
+        if c.type == .cgltf_camera_type_orthographic {
+            return c.data.orthographic.zfar
+        }
+        if c.data.perspective.has_zfar == 0 {
+            return none
+        }
+        return c.data.perspective.zfar
+    }
+}
+
+/// Steps through the asset's cameras: `for camera in asset.cameras()`.
+pub view struct Cameras {
+    m_asset: &Asset
+    m_at:    usize = 0
+
+    tie @asset = m_asset
+
+    pub(module) Cameras(asset: &Asset into @asset) {
+        m_asset = asset
+    }
+
+    /// How many there are, those stepped through already among them.
+    pub fn len(&self) -> usize {
+        return m_asset.camera_count()
+    }
+}
+
+impl Iterate for Cameras {
+    type Item = Camera
+
+    fn valid(&self) -> bool {
+        return m_at < m_asset.camera_count()
+    }
+
+    fn get(&mut self) -> Camera in self@asset {
+        return Camera(m_asset, m_at)
+    }
+
+    fn advance(&mut self) {
+        m_at += 1
+    }
+}

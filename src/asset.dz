@@ -220,6 +220,33 @@ impl Asset {
         return none
     }
 
+    /// How many cameras the file holds.
+    pub fn camera_count(&self) -> usize {
+        return self.d().cameras_count
+    }
+
+    /// The `index`th camera.
+    pub fn camera(&self, index: usize) -> Camera in self {
+        return Camera(&self, index)
+    }
+
+    /// Every camera of the file, in the file's order.
+    pub fn cameras(&self) -> Cameras in self {
+        return Cameras(&self)
+    }
+
+    /// The first camera named `name`: the name of a Blender camera, which is not its
+    /// object's.
+    pub fn find_camera(&self, name: &str) -> Camera? in self {
+        for i in 0..self.camera_count() {
+            let camera = Camera(&self, i)
+            if camera.name() == name {
+                return camera
+            }
+        }
+        return none
+    }
+
     /// How many images the file holds or names.
     pub fn image_count(&self) -> usize {
         return self.d().images_count
@@ -332,6 +359,10 @@ impl Asset {
             for i in 0..m.materials_count {
                 settle_name(m.materials[i].name)
                 settle(m.materials[i].extras.data)
+            }
+            for i in 0..m.cameras_count {
+                settle_name(m.cameras[i].name)
+                settle(m.cameras[i].extras.data)
             }
             for i in 0..m.lights_count {
                 settle_name(m.lights[i].name)

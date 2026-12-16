@@ -1,0 +1,51 @@
+// What a level holds past its objects and their meshes: `tests/features.gltf` and
+// `tests/features.glb`, which `tools/make_fixtures.py` writes, one of each. Each test reads
+// both, which must read the same.
+
+fn each_feature(check: view fn(&Asset)) {
+    for path in ["tests/features.gltf", "tests/features.glb"] {
+        let asset = Asset::load(path) or { e ->
+            panic!("{}", e.message)
+        }
+        check(&asset)
+    }
+}
+
+fn about(a: f32, b: f32) -> bool {
+    return a - b < 0.0001 && b - a < 0.0001
+}
+
+#[test]
+fn a_perspective_camera_has_its_field_of_view() {
+    each_feature(fn(a) {
+        assert(a.camera_count() == 3 && a.cameras().len() == 3)
+        let eye = a.find_node("Eye") or panic!("no eye")
+        let lens = eye.camera() or panic!("no camera")
+        assert(lens.name() == "Lens" && lens.index() == 0 && lens.extras().number("lens") == 50.0)
+        assert(lens.projection() == Projection::Perspective && lens.magnification() == none)
+        assert(lens.yfov() == 0.75 && lens.aspect_ratio() == 1.5)
+        assert(about(lens.znear(), 0.1) && lens.zfar() == 100.0)
+        // One that takes the window's shape and sees without end.
+        let endless = a.find_camera("Endless") or panic!("no camera")
+        assert(endless.yfov() == 1.0 && endless.aspect_ratio() == none && endless.zfar() == none)
+        assert(a.find_camera("Nothing") == none && eye.light() == none && eye.mesh() == none)
+    })
+}
+
+#[test]
+fn an_orthographic_camera_has_its_size() {
+    each_feature(fn(a) {
+        let map = a.find_node("Map") or panic!("no map")
+        let top = map.camera() or panic!("no camera")
+        assert(top.name() == "Top" && top.projection() == Projection::Orthographic)
+        let size = top.magnification() or panic!("no size")
+        assert(size == Vec2{ x: 8.0, y: 6.0 })
+        assert(top.znear() == 0.5 && top.zfar() == 200.0)
+        assert(top.yfov() == none && top.aspect_ratio() == none)
+        let mut names = List<String>()
+        for camera in a.cameras() {
+            names.push(String(camera.name()))
+        }
+        assert(names.len() == 3 && names[2].as_str() == "Endless")
+    })
+}

@@ -171,6 +171,15 @@ pub view struct Node {
         }
         return Light(m_asset, native::dzcgltf_light_index(m_asset.data(), light))
     }
+
+    /// The camera it looks through, down its -z; `none` for a node that is no camera.
+    pub fn camera(&self) -> Camera? in self@asset {
+        let camera = self.at().camera
+        if camera == null {
+            return none
+        }
+        return Camera(m_asset, native::dzcgltf_camera_index(m_asset.data(), camera))
+    }
 }
 
 /// Steps through nodes: `for node in asset.nodes()`, `for child in node.children()`.
