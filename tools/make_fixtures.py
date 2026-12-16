@@ -130,3 +130,11 @@ body = (struct.pack("<II", len(text), 0x4E4F534A) + text
 (HERE / "scene.glb").write_bytes(struct.pack("<III", 0x46546C67, 2, 12 + len(body)) + body)
 
 (HERE / "broken.gltf").write_text('{"asset": {"version": "2.0"}, "nodes": [\n')
+
+# Names as files write them: escaped, as Blender writes every character past ASCII, a pair of
+# escapes for one past the first 65536, and bytes that are no UTF-8, which a file may hold.
+names = (b'{"asset": {"version": "2.0"}, "nodes": ['
+         b'{"name": "T\\u00fcr"}, {"name": "\\ud83d\\ude00 face"}, '
+         b'{"name": "bad \xff\xfe name"}, {"name": "say \\"hi\\""}, '
+         b'{"name": "plain \xc3\xa9"}]}\n')
+(HERE / "names.gltf").write_bytes(names)

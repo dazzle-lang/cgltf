@@ -192,3 +192,16 @@ fn a_material_has_its_colours_and_its_image() {
         assert(ground.metallic() == 1.0 && ground.base_color_image() == none)
     })
 }
+
+#[test]
+fn a_name_is_read_as_the_file_means_it() {
+    let a = Asset::load("tests/names.gltf") or { e ->
+        panic!("{}", e.message)
+    }
+    assert(a.node(0).name() == "Tür" && a.node(1).name() == "😀 face")
+    // Bytes that are no UTF-8 are each a `?`, and the rest is kept.
+    assert(a.node(2).name() == "bad ?? name" && a.node(3).name() == "say \"hi\"")
+    assert(a.node(4).name() == "plain é")
+    let door = a.find_node("Tür") or panic!("no door")
+    assert(door.index() == 0)
+}

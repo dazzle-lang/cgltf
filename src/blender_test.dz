@@ -1,0 +1,146 @@
+// A level as Blender writes it: `tests/blender.glb`, and `tests/blender/level.gltf` with its
+// buffers and its image beside it, which `tools/blender_scene.py` makes with Blender's own
+// exporter. Blender is Z-up and glTF Y-up, so Blender's (x, y, z) is read as (x, z, -y).
+
+/// Each file, and whether it is the `.glb`.
+fn levels(check: view fn(&Asset, bool)) {
+    for glb in [true, false] {
+        let mut path = "tests/blender/level.gltf"
+        if glb {
+            path = "tests/blender.glb"
+        }
+        let asset = Asset::load(path) or { e ->
+            panic!("{}", e.message)
+        }
+        check(&asset, glb)
+    }
+}
+
+fn close(a: f32, b: f32) -> bool {
+    return a - b < 0.0001 && b - a < 0.0001
+}
+
+fn close3(a: Vec3, b: Vec3) -> bool {
+    return close(a.x, b.x) && close(a.y, b.y) && close(a.z, b.z)
+}
+
+fn named(a: &Asset, name: &str) -> Node in a@* {
+    return a.find_node(name) or panic!("no such node")
+}
+
+#[test]
+fn blenders_level_is_its_objects() {
+    levels(fn(a, _glb) {
+        assert(a.generator().starts_with("Khronos glTF Blender I/O"))
+        assert(a.node_count() == 9 && a.mesh_count() == 5 && a.material_count() == 5)
+        let scene = a.default_scene() or panic!("no scene")
+        assert(scene.name() == "Level" && scene.extras().number("gravity") == -9.8)
+        // The sword is the player's child, so not at the top.
+        assert(scene.nodes().len() == 8)
+        for top in scene.nodes() {
+            assert(top.parent() == none && top.name() != "Sword")
+        }
+    })
+}
+
+#[test]
+fn a_blender_objects_custom_properties_are_its_extras() {
+    levels(fn(a, _glb) {
+        let x = named(a, "Player").extras()
+        assert(x.number("health") == 100.0 && x.number("speed") == 4.5)
+        assert(x.flag("boss") == false)
+        let kind = x.text("kind") or String("")
+        let note = x.text("note") or String("")
+        assert(kind.as_str() == "player" && note.as_str() == "say \"hi\"")
+        let tint = x.numbers("tint") or panic!("no tint")
+        assert(tint.len() == 3 && tint[0] == 1.0 && tint[1] == 0.5 && tint[2] == 0.0)
+        // A mesh's own, which is not its objects'.
+        let goblin = named(a, "Enemy.001").mesh() or panic!("no goblin")
+        assert(goblin.name() == "Goblin" && goblin.extras().number("loot") == 7.0)
+        // What a game looks for: every object of a kind.
+        let mut kinds: usize = 0
+        let mut enemies: usize = 0
+        for node in a.nodes() {
+            let kind = node.extras().text("kind") or continue
+            kinds += 1
+            if kind.as_str() == "enemy" {
+                enemies += 1
+            }
+        }
+        assert(kinds == 5 && enemies == 2)
+    })
+}
+
+#[test]
+fn blenders_z_up_is_gltfs_y_up() {
+    levels(fn(a, _glb) {
+        let player = named(a, "Player")
+        assert(close3(player.world_position(), Vec3{ x: 0.0, y: 1.0, z: 0.0 }))
+        // Turned 90 degrees around Blender's z, which is glTF's y.
+        assert(close(player.rotation().y, 0.7071068) && close(player.rotation().w, 0.7071068))
+        // The sword is half a unit along the player's x and one up, which the turn takes to
+        // its -z.
+        let sword = named(a, "Sword")
+        let parent = sword.parent() or panic!("no parent")
+        assert(parent.name() == "Player" && sword.mesh() == none)
+        assert(close3(sword.world_position(), Vec3{ x: 0.0, y: 2.0, z: -0.5 }))
+        assert(sword.extras().has("socket"))
+        let ground = named(a, "Ground")
+        assert(close3(ground.scale(), Vec3{ x: 10.0, y: 1.0, z: 10.0 }))
+        let size = (ground.mesh() or panic!("no mesh")).bounds().size()
+        assert(close3(size, Vec3{ x: 2.0, y: 0.0, z: 2.0 }))
+        let door = named(a, "Tür")
+        assert(close3(door.world_position(), Vec3{ x: 0.0, y: 1.0, z: 6.0 }))
+    })
+}
+
+#[test]
+fn linked_duplicates_draw_one_mesh() {
+    levels(fn(a, _glb) {
+        let one = named(a, "Enemy.001").mesh() or panic!("no mesh")
+        let two = named(a, "Enemy.002").mesh() or panic!("no mesh")
+        assert(one.index() == two.index())
+        let p = one.primitive(0)
+        // A cube's 6 faces, 4 corners each with their own normal, in 12 triangles.
+        assert(p.vertex_count() == 24 && p.normals().len() == 24 && p.indices().len() == 36)
+        let green = p.material() or panic!("no material")
+        assert(green.name() == "Green")
+    })
+}
+
+#[test]
+fn a_mesh_of_two_materials_is_two_primitives() {
+    levels(fn(a, glb) {
+        let crate = named(a, "Crate").mesh() or panic!("no mesh")
+        assert(crate.primitive_count() == 2)
+        let mut names = List<String>()
+        for p in crate.primitives() {
+            let m = p.material() or panic!("no material")
+            names.push(String(m.name()))
+        }
+        assert(names[0].as_str() == "Wood" && names[1].as_str() == "Metal")
+        let wood = crate.primitive(0).material() or panic!("no material")
+        let image = wood.base_color_image() or panic!("no image")
+        assert(image.name() == "planks" && image.mime_type() == "image/png")
+        if glb {
+            // The `.glb` holds the PNG.
+            assert(image.bytes().len > 8 && image.bytes()[1] == 80 && image.path() == none)
+        } else {
+            // The `.gltf` names it, beside itself.
+            let path = image.path() or panic!("no path")
+            assert(image.uri() == "planks.png" && image.bytes().len == 0)
+            assert(path.as_str() == "tests/blender/planks.png")
+        }
+    })
+}
+
+#[test]
+fn blenders_lights_are_lights() {
+    levels(fn(a, _glb) {
+        let lamp = named(a, "Lamp").light() or panic!("no light")
+        assert(lamp.kind() == LightKind::Point && lamp.range() == none)
+        assert(close(lamp.color().y, 0.8) && lamp.intensity() > 0.0)
+        let sun = named(a, "Sun").light() or panic!("no light")
+        assert(sun.kind() == LightKind::Directional && sun.name() == "Sun")
+    })
+}

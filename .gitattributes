@@ -5,3 +5,5 @@
 *.lock text eol=lf
 *.gltf text eol=lf
 *.glb  binary
+*.bin  binary
+*.png  binary

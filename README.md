@@ -9,7 +9,7 @@ components it needs.
 
 ```toml
 [dependencies]
-gltf = { git = "https://github.com/dazzle-lang/cgltf", version = "0.1.0" }
+gltf = { git = "https://github.com/dazzle-lang/cgltf", version = "0.1.1" }
 std  = { open = true }
 ```
 
@@ -75,7 +75,12 @@ mesh, light or nothing (an empty); a mesh of several materials is a mesh of seve
 primitives. Tick **Include › Custom Properties** to have the objects' custom properties in
 their `extras`: an integer or a float is a `number`, a string a `text`, a boolean a `flag`,
 and a vector or a colour `numbers`. Blender is Z-up and glTF Y-up: the exporter turns the
-scene so, with **Transform › +Y Up**, which is its default.
+scene so, with **Transform › +Y Up**, which is its default, and Blender's (x, y, z) is read
+as (x, z, -y). Two objects that are linked duplicates draw one mesh, the same `Mesh::index`.
+
+The tests hold the module to what Blender writes: [`tools/blender_scene.py`](tools/blender_scene.py)
+builds a level in Blender 5.3 and exports it with Blender's own exporter, as `tests/blender.glb`
+and `tests/blender/level.gltf`.
 
 ## What is not bound yet
 
@@ -94,7 +99,8 @@ its functions renamed, `cgltf_parse` to `dzcgltf_parse`, so a program can use bo
 
 | This module | cgltf | Dazzle |
 |---|---|---|
-| 0.1.0 | 1.15 | `master` of 2026-12-16 or later |
+| 0.1.1 | 1.15 | `master` of 2026-12-16 or later |
+| 0.1.0 | 1.15 | `master` of 2026-12-16 or later; a name past ASCII is read as the file escapes it, `T\u00fcr` |
 
 ## License
 

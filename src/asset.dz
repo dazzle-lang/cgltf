@@ -227,18 +227,18 @@ impl Asset {
     /// byte that is not is read as `?`.
     fn settle_text(&self) {
         unsafe {
-            settle(m.asset.generator)
+            settle_name(m.asset.generator)
             settle(m.extras.data)
             for i in 0..m.scenes_count {
-                settle(m.scenes[i].name)
+                settle_name(m.scenes[i].name)
                 settle(m.scenes[i].extras.data)
             }
             for i in 0..self.d().nodes_count {
-                settle(m.nodes[i].name)
+                settle_name(m.nodes[i].name)
                 settle(m.nodes[i].extras.data)
             }
             for i in 0..m.meshes_count {
-                settle(m.meshes[i].name)
+                settle_name(m.meshes[i].name)
                 settle(m.meshes[i].extras.data)
                 let e = &m.meshes[i].extras
                 if e.data == null && self.in_json(e) {
@@ -247,21 +247,23 @@ impl Asset {
                 }
             }
             for i in 0..m.materials_count {
-                settle(m.materials[i].name)
+                settle_name(m.materials[i].name)
                 settle(m.materials[i].extras.data)
             }
             for i in 0..m.lights_count {
-                settle(m.lights[i].name)
+                settle_name(m.lights[i].name)
                 settle(m.lights[i].extras.data)
             }
             for i in 0..m.images_count {
-                settle(m.images[i].name)
+                settle_name(m.images[i].name)
+                // JSON's escapes first, then the URI's, `%20`.
                 let uri = m.images[i].uri
+                settle_name(uri)
                 if uri != null && !self.text(uri).starts_with("data:") {
                     native::dzcgltf_decode_uri(uri)
+                    settle(uri)
                 }
-                settle(uri)
-                settle(m.images[i].mime_type)
+                settle_name(m.images[i].mime_type)
             }
         }
     }
