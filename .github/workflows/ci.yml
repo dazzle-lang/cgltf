@@ -133,7 +133,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $dz test .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($example in @("viewer", "shapekeys")) {
+          foreach ($example in @("viewer", "shapekeys", "raylib_model")) {
             # `@()`: one file is a string, and `@files` would pass it a character at a time.
             $files = @((Get-ChildItem examples/$example/src -Filter *.dz).FullName)
             & $dz fmt --check @files
