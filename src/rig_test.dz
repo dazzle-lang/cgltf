@@ -1,0 +1,70 @@
+// What moves, as Blender writes it: `tests/rig.glb`, which `tools/blender_rig.py` makes with
+// Blender's own exporter. Blender is Z-up and glTF Y-up, so Blender's (x, y, z) is read as
+// (x, z, -y).
+
+fn rig() -> Asset {
+    return Asset::load("tests/rig.glb") or { e ->
+        panic!("{}", e.message)
+    }
+}
+
+fn near_rig(a: f32, b: f32) -> bool {
+    return a - b < 0.0001 && b - a < 0.0001
+}
+
+#[test]
+fn blenders_shape_keys_are_morph_targets_by_name() {
+    let a = rig()
+    let head = a.find_node("Head") or panic!("no head")
+    let face = head.mesh() or panic!("no mesh")
+    // The Basis is the mesh itself; each key past it a target.
+    assert(face.target_count() == 2 && face.target_name(0) == "Smile")
+    assert(face.target_name(1) == "Blink")
+    let smile = face.find_target("Smile") or panic!("no smile")
+    // Their values on the first frame, which the action sets to none.
+    let weights = head.weights()
+    assert(weights.len() == 2 && weights[0] == 0.0 && weights[1] == 0.0)
+    let p = face.primitive(0)
+    let base = p.positions()
+    let lift = p.target_positions(smile)
+    assert(lift.len() == base.len() && p.target_normals(smile).len() == base.len())
+    // Blender's +z half a unit, glTF's +y: the top lifted, the bottom left.
+    let mut lifted: usize = 0
+    for i in 0..base.len() {
+        if base[i].y > 0.0 {
+            assert(near_rig(lift[i].y, 0.5) && near_rig(lift[i].x, 0.0))
+            lifted += 1
+        } else {
+            assert(near_rig(lift[i].y, 0.0))
+        }
+    }
+    assert(lifted > 0)
+    // A whole smile is the top a unit up; a whole blink is the head half as wide.
+    let mut smiling = List<f32>()
+    smiling.push(1.0)
+    let top = p.morphed_positions(smiling[..])
+    let mut blinking = List<f32>()
+    blinking.push(0.0)
+    blinking.push(1.0)
+    let narrow = p.morphed_positions(blinking[..])
+    for i in 0..base.len() {
+        if base[i].y > 0.0 {
+            assert(near_rig(top[i].y, 1.0))
+        }
+        assert(near_rig(narrow[i].x, base[i].x * 0.5))
+    }
+}
+
+#[test]
+fn blenders_camera_is_a_camera() {
+    let a = rig()
+    let eye = a.find_node("Eye") or panic!("no eye")
+    let lens = eye.camera() or panic!("no camera")
+    assert(lens.name() == "Lens" && lens.projection() == Projection::Perspective)
+    // 50 mm on Blender's 36 mm sensor, across a 1920 by 1080 render.
+    let ratio = lens.aspect_ratio() or panic!("no aspect ratio")
+    assert(near_rig(ratio, 1.7777778))
+    let fov = lens.yfov() or panic!("no fov")
+    assert(fov > 0.39 && fov < 0.41)
+    assert(near_rig(lens.znear(), 0.1) && lens.zfar() == 100.0)
+}

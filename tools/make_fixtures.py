@@ -155,11 +155,14 @@ features = {
               "copyright": "\u00a9 Dazzle tests", "minVersion": "2.0"},
     "extensionsRequired": ["KHR_texture_transform"],
     "scene": 0,
-    "scenes": [{"name": "Features", "nodes": [0, 1, 2]}],
+    "scenes": [{"name": "Features", "nodes": [0, 1, 2, 3, 4]}],
     "nodes": [
         {"name": "Eye", "camera": 0, "translation": [0, 2, 10]},
         {"name": "Map", "camera": 1, "translation": [0, 50, 0]},
         {"name": "Car", "mesh": 0},
+        # Two drawing one mesh of shape keys: one at weights of its own, one at the mesh's.
+        {"name": "Blob", "mesh": 1, "weights": [0.25, 1]},
+        {"name": "Blob.001", "mesh": 1},
     ],
     # A car painted in its lacquer, blue in its "Night" variant and as it is in "Day".
     "meshes": [{"name": "Body", "primitives": [{
@@ -169,7 +172,19 @@ features = {
         "material": 2,
         "extras": {"lod": 1},
         "extensions": {"KHR_materials_variants": {"mappings": [
-            {"material": 3, "variants": [1]}]}}}]}],
+            {"material": 3, "variants": [1]}]}}}]},
+        # Two shape keys, named as Blender's exporter names them, in the mesh's extras: Smile
+        # lifts the first corner and turns its normal, Grow moves the second.
+        {"name": "Blob", "weights": [0.5, 0], "extras": {"targetNames": ["Smile", "Grow"]},
+         "primitives": [{
+             "attributes": {
+                 "POSITION": fbuf.floats([(0, 0, 0), (1, 0, 0), (0, 1, 0)], "VEC3"),
+                 "NORMAL": fbuf.floats([(0, 0, 1)] * 3, "VEC3")},
+             "targets": [
+                 {"POSITION": fbuf.floats([(0, 0, 1), (0, 0, 0), (0, 0, 0)], "VEC3"),
+                  "NORMAL": fbuf.floats([(1, 0, -1), (0, 0, 0), (0, 0, 0)], "VEC3")},
+                 {"POSITION": fbuf.floats([(0, 0, 0), (2, 0, 0), (0, 0, 0)], "VEC3")},
+             ]}]}],
     "cameras": [
         {"name": "Lens", "type": "perspective", "extras": {"lens": 50},
          "perspective": {"yfov": 0.75, "aspectRatio": 1.5, "znear": 0.1, "zfar": 100}},

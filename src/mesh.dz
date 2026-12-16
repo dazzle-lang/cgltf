@@ -50,6 +50,62 @@ pub view struct Mesh {
         return Nodes(m_asset, .Picked{ nodes: drawing })
     }
 
+    /// How many morph targets it has: Blender's shape keys, past its Basis. Each of its
+    /// primitives has as many, glTF requires.
+    pub fn target_count(&self) -> usize {
+        let m = self.at()
+        if m.primitives_count > 0 {
+            return unsafe {
+                m.primitives[0].targets_count
+            }
+        }
+        return m.weights_count
+    }
+
+    /// The `index`th morph target's name: the Blender shape key's, which its exporter
+    /// writes in the mesh's `extras`, `targetNames`. Empty for a file that names none.
+    pub fn target_name(&self, index: usize) -> &str in self@asset@* {
+        if index >= self.target_count() {
+            panic!("the mesh has no such morph target")
+        }
+        let m = self.at()
+        if index >= m.target_names_count {
+            return ""
+        }
+        return m_asset.text(unsafe {
+            m.target_names[index]
+        })
+    }
+
+    /// The index of its first morph target named `name`: `mesh.find_target("Smile")`.
+    /// `none` if it has none.
+    pub fn find_target(&self, name: &str) -> usize? {
+        for i in 0..self.target_count() {
+            if self.target_name(i) == name {
+                return i
+            }
+        }
+        return none
+    }
+
+    /// How much of each morph target it is drawn with, one weight for each, from 0 to 1:
+    /// each Blender shape key's Value. All 0 unless the file says. A node may say other
+    /// weights of its own: `Node::weights`.
+    pub fn weights(&self) -> List<f32> {
+        let m = self.at()
+        let mut out = List<f32>()
+        for i in 0..self.target_count() {
+            if i < m.weights_count {
+                out.push(unsafe {
+                    m.weights[i]
+                })
+            } else {
+                out.push(0.0)
+            }
+        }
+        return out
+    }
+
     /// How many primitives it has.
     pub fn primitive_count(&self) -> usize {
         return self.at().primitives_count
@@ -359,6 +415,94 @@ pub view struct Primitive {
         }
     }
 
+    /// How many morph targets it has: its mesh's `target_count`.
+    pub fn target_count(&self) -> usize {
+        return self.at().targets_count
+    }
+
+    /// The `target`th morph target's attribute of `kind`, null if it has none.
+    fn target_accessor(
+        &self,
+        target: usize,
+        kind: native::cgltf_attribute_type
+    ) -> ^native::cgltf_accessor in self@asset {
+        let p = self.at()
+        if target >= p.targets_count {
+            panic!("the primitive has no such morph target")
+        }
+        let t = unsafe {
+            &p.targets[target]
+        }
+        for i in 0..t.attributes_count {
+            let a = unsafe {
+                &t.attributes[i]
+            }
+            if a.type == kind && a.index == 0 {
+                return unsafe {
+                    a.data
+                }
+            }
+        }
+        return null
+    }
+
+    /// How far the `target`th morph target moves each vertex: what its shape key adds to
+    /// `positions` at a weight of 1. Empty for one that moves none.
+    pub fn target_positions(&self, target: usize) -> List<Vec3> {
+        return vec3s(self.target_accessor(target, .cgltf_attribute_type_position))
+    }
+
+    /// How the `target`th morph target turns each vertex's normal: what it adds to
+    /// `normals` at a weight of 1. Empty for one that turns none, as Blender's exporter
+    /// writes every key without its Shape Key Normals.
+    pub fn target_normals(&self, target: usize) -> List<Vec3> {
+        return vec3s(self.target_accessor(target, .cgltf_attribute_type_normal))
+    }
+
+    /// How the `target`th morph target turns each vertex's tangent, its `xyz` alone; empty
+    /// for one that turns none.
+    pub fn target_tangents(&self, target: usize) -> List<Vec3> {
+        return vec3s(self.target_accessor(target, .cgltf_attribute_type_tangent))
+    }
+
+    /// Its positions with its morph targets added in, each by its weight: what a shape key
+    /// of a Value of 0.5 makes of the mesh. `weights` has one for each target, as
+    /// `Mesh::weights` and `Node::weights` give them, and a target past its end counts for
+    /// none.
+    ///
+    /// ```dz
+    /// let mut weights = mesh.weights()
+    /// weights[mesh.find_target("Smile") or 0] = 1.0
+    /// model.mesh_mut(0).set_vertices(to_rl(p.morphed_positions(weights[..]))[..])
+    /// ```
+    pub fn morphed_positions(&self, weights: &[]f32) -> List<Vec3> {
+        let mut out = self.positions()
+        for t in 0..self.target_count() {
+            if t >= weights.len || weights[t] == 0.0 {
+                continue
+            }
+            add_scaled(&mut out, self.target_positions(t), weights[t])
+        }
+        return out
+    }
+
+    /// Its normals with its morph targets added in, each by its weight, as
+    /// `morphed_positions`, and each made of length 1 again. Empty for a primitive without
+    /// normals.
+    pub fn morphed_normals(&self, weights: &[]f32) -> List<Vec3> {
+        let mut out = self.normals()
+        for t in 0..self.target_count() {
+            if t >= weights.len || weights[t] == 0.0 {
+                continue
+            }
+            add_scaled(&mut out, self.target_normals(t), weights[t])
+        }
+        for i in 0..out.len() {
+            out[i] = out[i].normalized()
+        }
+        return out
+    }
+
     /// Each vertex's position, in the mesh's own space.
     pub fn positions(&self) -> List<Vec3> {
         return vec3s(self.accessor(.cgltf_attribute_type_position, 0))
@@ -483,6 +627,15 @@ fn unpacked(acc: ^native::cgltf_accessor) -> (List<f32>, usize) {
     }
     native::dzcgltf_accessor_unpack_floats(acc, dest, n)
     return (out, width)
+}
+
+/// Each of `deltas` times `weight` added to `out`'s of the same index: as many as both have.
+fn add_scaled(out: &mut List<Vec3>, deltas: List<Vec3>, weight: f32) {
+    let mut i: usize = 0
+    while i < out.len() && i < deltas.len() {
+        out[i] = out[i] + deltas[i] * weight
+        i += 1
+    }
 }
 
 fn vec3s(acc: ^native::cgltf_accessor) -> List<Vec3> {

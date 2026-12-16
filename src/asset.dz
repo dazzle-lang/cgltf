@@ -463,6 +463,9 @@ impl Asset {
                     let at = self.json_at()
                     settle_bytes(m.file_data as ^mut u8, at + e.start_offset, at + e.end_offset)
                 }
+                for j in 0..m.meshes[i].target_names_count {
+                    settle_name(m.meshes[i].target_names[j])
+                }
                 for j in 0..m.meshes[i].primitives_count {
                     let p = &m.meshes[i].primitives[j]
                     settle(p.extras.data)

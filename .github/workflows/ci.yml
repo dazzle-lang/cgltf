@@ -1,6 +1,6 @@
 # The binding, built and tested by `dz` as Dazzle's own CI builds Dazzle's programs: on
 # Linux with gcc, macOS with clang, Windows with clang and with MSVC, every warning in the
-# generated C an error. On Linux, the viewer example is built too, beside raylib, whose own
+# generated C an error. On Linux, the examples are built too, beside raylib, whose own
 # copy of cgltf this one's renamed functions must not meet.
 #
 # `dz` is built from Dazzle's `master`, which the binding needs (README), so a change there
@@ -133,11 +133,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $dz test .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # `@()`: one file is a string, and `@files` would pass it a character at a time.
-          $files = @((Get-ChildItem examples/viewer/src -Filter *.dz).FullName)
-          & $dz fmt --check @files
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($IsLinux) {
-            & $dz build examples/viewer
+          foreach ($example in @("viewer", "shapekeys")) {
+            # `@()`: one file is a string, and `@files` would pass it a character at a time.
+            $files = @((Get-ChildItem examples/$example/src -Filter *.dz).FullName)
+            & $dz fmt --check @files
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($IsLinux) {
+              & $dz build examples/$example
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
           }

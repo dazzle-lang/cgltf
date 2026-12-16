@@ -1,0 +1,151 @@
+// An object of shape keys, made in Blender and drawn with raylib, its keys moved with the
+// keyboard: each frame its shape is blended on the CPU, `Primitive::morphed_positions`, and
+// written to the GPU, `ModelMeshMut::set_vertices`. Left and right choose a shape key, and
+// up and down move it.
+//
+//   dz run examples/shapekeys -- face.glb Head
+
+/// raylib's vectors of these.
+fn to_rl(vs: List<Vec3>) -> List<rl::Vector3> {
+    let mut out = List<rl::Vector3>()
+    for v in vs {
+        out.push(rl::Vector3::from_vec3(v))
+    }
+    return out
+}
+
+/// A raylib model of a primitive, as it is with no shape key moved.
+#[main_thread]
+fn model_of(p: &gltf::Primitive, transform: Mat4) -> rl::Model {
+    let vertices = to_rl(p.positions())
+    let mut shape = rl::Mesh::from_vertices(vertices[..])
+    let normals = to_rl(p.normals())
+    if normals.len() == vertices.len() {
+        shape.set_normals(normals[..])
+    }
+    let mut indices = List<u16>()
+    for i in p.indices() {
+        indices.push(i as u16)
+    }
+    shape.set_indices(indices[..])
+    let mut model = rl::Model::from_mesh(shape)
+    let mut color = Vec4{ x: 0.8, y: 0.8, z: 0.8, w: 1.0 }
+    if let material = p.material() {
+        color = material.base_color()
+    }
+    model.set_material_color(0, .ALBEDO, rl::color_from_normalized(rl::Vector4::from_vec4(color)))
+    model.set_transform(rl::Matrix::from_mat4(transform))
+    return model
+}
+
+fn clamp01(x: f32) -> f32 {
+    if x < 0.0 {
+        return 0.0
+    }
+    if x > 1.0 {
+        return 1.0
+    }
+    return x
+}
+
+#[main_thread]
+fn main() {
+    let args = std::Process::args()
+    let mut path = String("../../tests/rig.glb")
+    let mut name = String("Head")
+    if args.len() > 1 {
+        path = args[1].clone()
+    }
+    if args.len() > 2 {
+        name = args[2].clone()
+    }
+    let asset = gltf::Asset::load(path.as_str()) or { e ->
+        eprintln!("{}", e.message)
+        return
+    }
+    let node = asset.find_node(name.as_str()) or {
+        eprintln!("{} has no object named {}", path, name)
+        return
+    }
+    let mesh = node.mesh() or {
+        eprintln!("{} draws no mesh", name)
+        return
+    }
+    if mesh.target_count() == 0 {
+        eprintln!("{}'s mesh has no shape keys", name)
+        return
+    }
+    for p in mesh.primitives() {
+        // raylib numbers a mesh's vertices in 16 bits.
+        if p.vertex_count() > 65535 || p.topology() != gltf::Topology::Triangles {
+            eprintln!("{} has a primitive raylib cannot draw", name)
+            return
+        }
+    }
+
+    rl::init_window(1024, 640, "shape keys")
+    defer rl::close_window()
+    rl::set_target_fps(60)
+
+    let mut models = List<rl::Model>()
+    for p in mesh.primitives() {
+        models.push(model_of(&p, node.world_transform()))
+    }
+    // Its weights as Blender left them, one for each shape key.
+    let mut weights = node.weights()
+    let mut chosen: usize = 0
+    let center = node.world_position()
+    let size = mesh.bounds().size().length()
+    let mut camera = rl::Camera3D{
+        position: rl::Vector3::from_vec3(center + Vec3{ x: 1.0, y: 0.6, z: 1.5 } * size),
+        target: rl::Vector3::from_vec3(center),
+        up: rl::Vector3{ x: 0.0, y: 1.0, z: 0.0 },
+        fovy: 45.0,
+        projection: .PERSPECTIVE,
+    }
+
+    while !rl::window_should_close() {
+        if rl::is_key_pressed(.RIGHT) {
+            chosen = (chosen + 1) % weights.len()
+        }
+        if rl::is_key_pressed(.LEFT) {
+            chosen = (chosen + weights.len() - 1) % weights.len()
+        }
+        let step = rl::get_frame_time()
+        if rl::is_key_down(.UP) {
+            weights[chosen] = clamp01(weights[chosen] + step)
+        }
+        if rl::is_key_down(.DOWN) {
+            weights[chosen] = clamp01(weights[chosen] - step)
+        }
+        // The shape of these weights, blended here and sent to the GPU.
+        for i in 0..models.len() {
+            let p = mesh.primitive(i)
+            let mut m = models[i].mesh_mut(0)
+            m.set_vertices(to_rl(p.morphed_positions(weights[..]))[..])
+            let normals = p.morphed_normals(weights[..])
+            if normals.len() > 0 {
+                m.set_normals(to_rl(normals)[..])
+            }
+        }
+
+        rl::update_camera(&mut camera, .ORBITAL)
+        rl::begin_drawing()
+        rl::clear_background(.RAYWHITE)
+        rl::begin_mode3_d(camera)
+        for &m in models {
+            m.draw(rl::Vector3{}, 1.0, .WHITE)
+        }
+        rl::draw_grid(10, size / 4.0)
+        rl::end_mode3_d()
+        for t in 0..weights.len() {
+            let mut mark = " "
+            if t == chosen {
+                mark = ">"
+            }
+            let line = format!("{} {} {}", mark, mesh.target_name(t), weights[t])
+            rl::draw_text(line.as_cstr(), 10, 10 + 24 * t as i32, 20, .DARKGRAY)
+        }
+        rl::end_drawing()
+    }
+}

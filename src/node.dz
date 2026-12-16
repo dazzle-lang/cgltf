@@ -172,6 +172,27 @@ pub view struct Node {
         return Light(m_asset, native::dzcgltf_light_index(m_asset.data(), light))
     }
 
+    /// How much of each of its mesh's morph targets it draws it with, one weight for each:
+    /// its own where the file gives it some, else its mesh's, `Mesh::weights`. Empty for a
+    /// node that draws no mesh.
+    pub fn weights(&self) -> List<f32> {
+        let n = self.at()
+        if n.mesh == null {
+            return List<f32>()
+        }
+        let mut out = (self.mesh() or return List<f32>()).weights()
+        if n.weights_count > 0 {
+            for i in 0..out.len() {
+                if i < n.weights_count {
+                    out[i] = unsafe {
+                        n.weights[i]
+                    }
+                }
+            }
+        }
+        return out
+    }
+
     /// The camera it looks through, down its -z; `none` for a node that is no camera.
     pub fn camera(&self) -> Camera? in self@asset {
         let camera = self.at().camera
