@@ -134,6 +134,17 @@ pub view struct Skin {
         return self.joint_matrices_of(worlds, node.world_transform())
     }
 
+    /// Each joint's matrix as `pose` places its nodes, for `node`, the node that draws the
+    /// skinned mesh: an animation's pose, `Animation::pose`, for `skinned_positions`.
+    pub fn joint_matrices_in(&self, pose: &Pose, node: &Node) -> List<Mat4> {
+        let all = pose.world_transforms()
+        let mut worlds = List<Mat4>()
+        for joint in self.joints() {
+            worlds.push(all[joint.index()])
+        }
+        return self.joint_matrices_of(worlds, all[node.index()])
+    }
+
     /// Each joint's matrix, of each joint's world transform and the skinned node's.
     pub(module) fn joint_matrices_of(&self, worlds: List<Mat4>, node_world: Mat4) -> List<Mat4> {
         let to_mesh = node_world.inverse() or Mat4::identity()

@@ -1,0 +1,536 @@
+/// What a channel of an animation moves of its node.
+pub enum Path {
+    /// Its translation, three floats.
+    Translation
+    /// Its rotation, a quaternion of four, x, y, z, w.
+    Rotation
+    /// Its scale, three floats.
+    Scale
+    /// Its mesh's morph target weights, one for each target: Blender's shape key values.
+    Weights
+}
+
+/// How a channel goes from one key to the next.
+pub enum Interpolation {
+    /// In a straight line, a rotation along the shortest arc.
+    Linear
+    /// Not at all: each key's value holds until the next. Blender's Constant.
+    Step
+    /// Along a curve through each key with the tangents the file gives: Blender's Bézier.
+    CubicSpline
+}
+
+/// An animation of the asset: a Blender action, as its exporter writes one for each, its
+/// channels each moving a node's translation, rotation, scale or shape key weights over
+/// time. `pose` is every node as it places them at a time, and `apply` places them in a pose
+/// of other animations', to play two at once.
+pub view struct Animation {
+    m_asset: &Asset
+    m_index: usize
+
+    tie @asset = m_asset
+
+    pub(module) Animation(asset: &Asset into @asset, index: usize) {
+        m_asset = asset
+        if index >= asset.animation_count() {
+            panic!("the asset has no such animation")
+        }
+        m_index = index
+    }
+
+    /// cgltf's.
+    fn at(&self) -> &native::cgltf_animation in self@asset {
+        unsafe {
+            return &m_asset.data().animations[m_index]
+        }
+    }
+
+    /// Where the asset holds it, `Asset::animation`'s index.
+    pub fn index(&self) -> usize {
+        return m_index
+    }
+
+    /// Its name, the Blender action's; empty if it has none.
+    pub fn name(&self) -> &str in self@asset@* {
+        return m_asset.text(self.at().name)
+    }
+
+    /// Its custom properties.
+    pub fn extras(&self) -> Extras in self@asset@* {
+        return m_asset.extras_of(&self.at().extras)
+    }
+
+    /// How many channels it has.
+    pub fn channel_count(&self) -> usize {
+        return self.at().channels_count
+    }
+
+    /// The `index`th channel.
+    pub fn channel(&self, index: usize) -> Channel in self@asset {
+        return Channel(m_asset, m_index, index)
+    }
+
+    /// Its channels, in the file's order.
+    pub fn channels(&self) -> Channels in self@asset {
+        return Channels(m_asset, m_index)
+    }
+
+    /// When its first key is, in seconds: 0 for one of no keys. Blender's exporter writes
+    /// frame `f` at `f` over the frame rate, so an action from frame 1 starts at 1/24 s.
+    pub fn start(&self) -> f32 {
+        let a = self.at()
+        let mut first: f32? = none
+        for i in 0..a.samplers_count {
+            let times = floats_of(unsafe {
+                a.samplers[i].input
+            })
+            if times.len() > 0 {
+                let t = times[0]
+                first = t.min(first or t)
+            }
+        }
+        return first or 0.0
+    }
+
+    /// When its last key is, in seconds: 0 for one of no keys.
+    pub fn end(&self) -> f32 {
+        let a = self.at()
+        let mut last: f32 = 0.0
+        for i in 0..a.samplers_count {
+            let times = floats_of(unsafe {
+                a.samplers[i].input
+            })
+            if times.len() > 0 {
+                last = last.max(times[times.len() - 1])
+            }
+        }
+        return last
+    }
+
+    /// Every node as it places them `time` seconds in, the rest as the file places them:
+    /// `skin.joint_matrices_in(&pose, &node)` for a skinned mesh, `pose.weights(i)` for one
+    /// of shape keys. Before its first key each channel holds its first value, and after
+    /// its last its last.
+    pub fn pose(&self, time: f32) -> Pose {
+        let mut pose = m_asset.rest_pose()
+        self.apply(&mut pose, time)
+        return pose
+    }
+
+    /// What it moves `time` seconds in, placed in `pose`, over what was there: to play it
+    /// with another animation, a Blender object's action with its shape keys', each moving
+    /// what the other does not.
+    pub fn apply(&self, pose: &mut Pose, time: f32) kills pose@weights@items, pose@weights[*] {
+        for c in self.channels() {
+            let node = c.node() or continue
+            let path = c.path() or continue
+            let v = c.sample(time)
+            let i = node.index()
+            if path == .Weights {
+                pose.set_weights(i, v)
+            } else if v.len() >= 4 && path == .Rotation {
+                pose.set_rotation(i, Quat{ x: v[0], y: v[1], z: v[2], w: v[3] })
+            } else if v.len() >= 3 && path == .Translation {
+                pose.set_translation(i, Vec3{ x: v[0], y: v[1], z: v[2] })
+            } else if v.len() >= 3 && path == .Scale {
+                pose.set_scale(i, Vec3{ x: v[0], y: v[1], z: v[2] })
+            }
+        }
+    }
+}
+
+/// A channel of an animation: what it moves of which node, and its keys, each a time and a
+/// value.
+pub view struct Channel {
+    m_asset:     &Asset
+    m_animation: usize
+    m_index:     usize
+
+    tie @asset = m_asset
+
+    pub(module) Channel(asset: &Asset into @asset, animation: usize, index: usize) {
+        m_asset = asset
+        m_animation = animation
+        if index >= Animation(asset, animation).channel_count() {
+            panic!("the animation has no such channel")
+        }
+        m_index = index
+    }
+
+    /// cgltf's.
+    fn at(&self) -> &native::cgltf_animation_channel in self@asset {
+        unsafe {
+            return &m_asset.data().animations[m_animation].channels[m_index]
+        }
+    }
+
+    /// Its sampler, which holds its keys.
+    fn sampler(&self) -> &native::cgltf_animation_sampler in self@asset {
+        unsafe {
+            return &self.at().sampler[0]
+        }
+    }
+
+    /// The node it moves; `none` where the file names none, as an extension may.
+    pub fn node(&self) -> Node? in self@asset {
+        let node = self.at().target_node
+        if node == null {
+            return none
+        }
+        return Node(m_asset, native::dzcgltf_node_index(m_asset.data(), node))
+    }
+
+    /// What it moves of its node; `none` for what no glTF 2.0 path names.
+    pub fn path(&self) -> Path? {
+        let p = self.at().target_path
+        if p == .cgltf_animation_path_type_translation {
+            return .Translation
+        } else if p == .cgltf_animation_path_type_rotation {
+            return .Rotation
+        } else if p == .cgltf_animation_path_type_scale {
+            return .Scale
+        } else if p == .cgltf_animation_path_type_weights {
+            return .Weights
+        }
+        return none
+    }
+
+    /// How it goes from one key to the next.
+    pub fn interpolation(&self) -> Interpolation {
+        let i = self.sampler().interpolation
+        if i == .cgltf_interpolation_type_step {
+            return .Step
+        } else if i == .cgltf_interpolation_type_cubic_spline {
+            return .CubicSpline
+        }
+        return .Linear
+    }
+
+    /// Each key's time, in seconds, from first to last.
+    pub fn times(&self) -> List<f32> {
+        return floats_of(self.sampler().input)
+    }
+
+    /// Each key's value as the file holds it: `width` floats to each, as the path moves, a
+    /// mesh's weights as many as it has targets. A cubic spline's are three to a key, in
+    /// order its tangent in, its value, its tangent out.
+    pub fn values(&self) -> Floats {
+        let all = floats_of(self.sampler().output)
+        let mut rows = self.times().len()
+        if self.interpolation() == .CubicSpline {
+            rows *= 3
+        }
+        let mut width: usize = 0
+        if rows > 0 {
+            width = all.len() / rows
+        }
+        return Floats{ values: all, width: width }
+    }
+
+    /// Its value `time` seconds in, as `values` holds one: three floats for a translation
+    /// or a scale, a rotation's four of length 1, and one weight for each of a mesh's
+    /// targets. Its first before its first key, and its last after its last; empty for a
+    /// channel of no keys.
+    pub fn sample(&self, time: f32) -> List<f32> {
+        return sample_keys(self.times(), self.values(), self.interpolation(), self.path() == .Rotation, time)
+    }
+}
+
+/// Steps through an animation's channels.
+pub view struct Channels {
+    m_asset:     &Asset
+    m_animation: usize
+    m_at:        usize = 0
+
+    tie @asset = m_asset
+
+    pub(module) Channels(asset: &Asset into @asset, animation: usize) {
+        m_asset = asset
+        m_animation = animation
+    }
+
+    /// How many there are, those stepped through already among them.
+    pub fn len(&self) -> usize {
+        return Animation(m_asset, m_animation).channel_count()
+    }
+}
+
+impl Iterate for Channels {
+    type Item = Channel
+
+    fn valid(&self) -> bool {
+        return m_at < self.len()
+    }
+
+    fn get(&mut self) -> Channel in self@asset {
+        return Channel(m_asset, m_animation, m_at)
+    }
+
+    fn advance(&mut self) {
+        m_at += 1
+    }
+}
+
+/// Steps through the asset's animations: `for animation in asset.animations()`.
+pub view struct Animations {
+    m_asset: &Asset
+    m_at:    usize = 0
+
+    tie @asset = m_asset
+
+    pub(module) Animations(asset: &Asset into @asset) {
+        m_asset = asset
+    }
+
+    /// How many there are, those stepped through already among them.
+    pub fn len(&self) -> usize {
+        return m_asset.animation_count()
+    }
+}
+
+impl Iterate for Animations {
+    type Item = Animation
+
+    fn valid(&self) -> bool {
+        return m_at < m_asset.animation_count()
+    }
+
+    fn get(&mut self) -> Animation in self@asset {
+        return Animation(m_asset, m_at)
+    }
+
+    fn advance(&mut self) {
+        m_at += 1
+    }
+}
+
+/// Every node of an asset, each placed: its translation, rotation, scale and shape key
+/// weights, as `Asset::rest_pose` has them from the file and animations move them. It holds
+/// nothing of the asset, so it may be kept, and changed by hand: a game turning a head
+/// towards the player over what the animation does. Nodes are numbered as `Node::index`.
+pub struct Pose {
+    m_parents:      List<usize?>
+    m_translations: List<Vec3>
+    m_rotations:    List<Quat>
+    m_scales:       List<Vec3>
+    // A node the file places by a matrix, which no animation moves (glTF), is placed by
+    // its matrix until its translation, rotation or scale is set.
+    m_fixed:        List<bool>
+    m_matrices:     List<Mat4>
+    m_weights:      List<List<f32>>
+
+    tie @weights = m_weights
+
+    pub(module) Pose(
+        parents: List<usize?>,
+        translations: List<Vec3>,
+        rotations: List<Quat>,
+        scales: List<Vec3>,
+        fixed: List<bool>,
+        matrices: List<Mat4>,
+        weights: List<List<f32>>
+    ) {
+        m_parents = parents
+        m_translations = translations
+        m_rotations = rotations
+        m_scales = scales
+        m_fixed = fixed
+        m_matrices = matrices
+        m_weights = weights
+    }
+
+    /// How many nodes it places.
+    pub fn len(&self) -> usize {
+        return m_parents.len()
+    }
+
+    /// The `node`th node's translation.
+    pub fn translation(&self, node: usize) -> Vec3 {
+        return m_translations[node]
+    }
+
+    /// The `node`th node's rotation.
+    pub fn rotation(&self, node: usize) -> Quat {
+        return m_rotations[node]
+    }
+
+    /// The `node`th node's scale.
+    pub fn scale(&self, node: usize) -> Vec3 {
+        return m_scales[node]
+    }
+
+    /// The `node`th node's mesh's shape key weights, one for each target, as
+    /// `Primitive::morphed_positions` takes them; empty for a node of no mesh.
+    pub fn weights(&self, node: usize) -> &[]f32 in self@* {
+        return m_weights[node][..]
+    }
+
+    /// Moves the `node`th node to `t`.
+    pub fn set_translation(&mut self, node: usize, t: Vec3) {
+        m_translations[node] = t
+        m_fixed[node] = false
+    }
+
+    /// Turns the `node`th node to `r`.
+    pub fn set_rotation(&mut self, node: usize, r: Quat) {
+        m_rotations[node] = r
+        m_fixed[node] = false
+    }
+
+    /// Scales the `node`th node to `s`.
+    pub fn set_scale(&mut self, node: usize, s: Vec3) {
+        m_scales[node] = s
+        m_fixed[node] = false
+    }
+
+    /// Sets the `node`th node's shape key weights.
+    pub fn set_weights(
+        &mut self,
+        node: usize,
+        weights: List<f32>
+    ) kills self@weights@items, self@weights[*] {
+        m_weights[node] = weights
+    }
+
+    /// The `node`th node's transform relative to its parent, as `Node::local_transform`.
+    pub fn local_transform(&self, node: usize) -> Mat4 {
+        if m_fixed[node] {
+            return m_matrices[node]
+        }
+        let t = Mat4::translation(m_translations[node])
+        let r = m_rotations[node].normalized().to_mat4()
+        return t * r * Mat4::scaling(m_scales[node])
+    }
+
+    /// The `node`th node's transform in the scene, as `Node::world_transform`.
+    pub fn world_transform(&self, node: usize) -> Mat4 {
+        let mut out = self.local_transform(node)
+        // Declared, then assigned: `let mut at = m_parents[node]` reads a wrong index with
+        // Dazzle 0.4.1 (dazzle-lang/dazzle T-0729).
+        let mut at: usize? = none
+        at = m_parents[node]
+        loop {
+            let p = at or break
+            out = self.local_transform(p) * out
+            at = m_parents[p]
+        }
+        return out
+    }
+
+    /// Every node's transform in the scene, by `Node::index`.
+    pub fn world_transforms(&self) -> List<Mat4> {
+        let mut out = List<Mat4>()
+        let mut done = List<bool>()
+        for _ in 0..self.len() {
+            out.push(Mat4::identity())
+            done.push(false)
+        }
+        for i in 0..self.len() {
+            self.settle_world(i, &mut out, &mut done)
+        }
+        return out
+    }
+
+    /// The `node`th node's world transform into `out`, its parents' first.
+    fn settle_world(&self, node: usize, out: &mut List<Mat4>, done: &mut List<bool>) {
+        if done[node] {
+            return
+        }
+        let local = self.local_transform(node)
+        if let p = m_parents[node] {
+            self.settle_world(p, out, done)
+            out[node] = out[p] * local
+        } else {
+            out[node] = local
+        }
+        done[node] = true
+    }
+}
+
+/// The accessor's elements as floats, every component of each one after the other.
+fn floats_of(acc: ^native::cgltf_accessor) -> List<f32> {
+    let (values, _) = unpacked(acc)
+    return values
+}
+
+/// The value of keys at `times`, `values` to each, `time` seconds in.
+pub(module) fn sample_keys(
+    times: List<f32>,
+    values: Floats,
+    interpolation: Interpolation,
+    rotation: bool,
+    time: f32
+) -> List<f32> {
+    let mut out = List<f32>()
+    let n = times.len()
+    let width = values.width
+    let cubic = interpolation == .CubicSpline
+    // Where a key's value starts: past its tangent in, for a cubic spline.
+    let mut stride = width
+    let mut skip: usize = 0
+    if cubic {
+        stride = width * 3
+        skip = width
+    }
+    if n == 0 || width == 0 || values.values.len() < n * stride {
+        return out
+    }
+    let vs = values.values[..]
+    // The key `time` is at or after, the last before it.
+    let mut k: usize = 0
+    if time <= times[0] {
+        k = 0
+    } else if time >= times[n - 1] {
+        k = n - 1
+    } else {
+        while k + 1 < n && times[k + 1] <= time {
+            k += 1
+        }
+    }
+    let at = k * stride + skip
+    if k + 1 >= n || time <= times[k] || interpolation == .Step {
+        for c in 0..width {
+            out.push(vs[at + c])
+        }
+        return out
+    }
+    let span = times[k + 1] - times[k]
+    let s = (time - times[k]) / span
+    let next = (k + 1) * stride + skip
+    if cubic {
+        // glTF's Hermite spline: each key's value, its tangent out and the next's in, both
+        // per second, so times the span between.
+        let s2 = s * s
+        let s3 = s2 * s
+        let h00 = 2.0 * s3 - 3.0 * s2 + 1.0
+        let h10 = s3 - 2.0 * s2 + s
+        let h01 = 3.0 * s2 - 2.0 * s3
+        let h11 = s3 - s2
+        for c in 0..width {
+            let out_tangent = vs[at + width + c]
+            let in_tangent = vs[next - width + c]
+            out.push(h00 * vs[at + c] + h10 * span * out_tangent + h01 * vs[next + c] + h11 * span * in_tangent)
+        }
+    } else if rotation && width == 4 {
+        let a = Quat{ x: vs[at], y: vs[at + 1], z: vs[at + 2], w: vs[at + 3] }
+        let b = Quat{ x: vs[next], y: vs[next + 1], z: vs[next + 2], w: vs[next + 3] }
+        let q = a.slerp(b, s)
+        out.push(q.x)
+        out.push(q.y)
+        out.push(q.z)
+        out.push(q.w)
+        return out
+    } else {
+        for c in 0..width {
+            out.push(vs[at + c] + (vs[next + c] - vs[at + c]) * s)
+        }
+    }
+    if rotation && width == 4 {
+        let q = Quat{ x: out[0], y: out[1], z: out[2], w: out[3] }.normalized()
+        out[0] = q.x
+        out[1] = q.y
+        out[2] = q.z
+        out[3] = q.w
+    }
+    return out
+}

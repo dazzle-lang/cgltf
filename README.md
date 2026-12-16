@@ -55,7 +55,10 @@ load of the same file:
 | `Material` | `name`, `base_color`, `metallic`, `roughness`, `emissive`, `alpha_mode`, `alpha_cutoff`, `double_sided`, `unlit`, and the texture of each, `base_color_texture`, `metallic_roughness_texture`, `normal_texture`, `occlusion_texture`, `emissive_texture`, or its image alone, `base_color_image` and the rest; the extensions' `clearcoat`, `transmission`, `volume`, `ior`, `specular`, `sheen`, `iridescence`, `anisotropy`, `dispersion` and `diffuse_transmission`, and any texture, theirs too, by its `TextureKind`: `texture(.ClearcoatNormal)` |
 | `Texture` | `image` (its PNG or JPEG, else its WebP or KTX2), `webp_image`, `basisu_image`, `texcoord` (which UV map), `transform` (`KHR_texture_transform`, with `apply`), `scale` (a normal map's scale, an occlusion map's strength), `mag_filter`, `min_filter`, `wrap_u`, `wrap_v`, `name`, `extras` |
 | `Image` | `name`, `mime_type`, `bytes` (what a `.glb` or a `data:` URI holds), `uri` and `path` (a file beside a `.gltf`) |
-| `Skin` | `name`, `joint_count`, `joint`, `joints` (nodes, a Blender armature's bones), `find_joint`, `skeleton`, `inverse_bind_matrices`, `joint_matrices` (each joint's, as the asset places its nodes), `extras` |
+| `Skin` | `name`, `joint_count`, `joint`, `joints` (nodes, a Blender armature's bones), `find_joint`, `skeleton`, `inverse_bind_matrices`, `joint_matrices` (each joint's, as the asset places its nodes) and `joint_matrices_in` (as a `Pose` does), `extras` |
+| `Animation` | `name`, `channel_count`, `channel`, `channels`, `start` and `end` (in seconds), `pose` (every node at a time), `apply` (into a pose, to play two at once), `extras` |
+| `Channel` | `node`, `path` (`Translation`, `Rotation`, `Scale`, `Weights`), `interpolation` (`Linear`, `Step`, `CubicSpline`), `times`, `values`, `sample` (its value at a time) |
+| `Pose` | each node's `translation`, `rotation`, `scale` and `weights`, and the `set_` of each, `local_transform`, `world_transform`, `world_transforms`; `Asset::rest_pose` is the file's |
 | `Light` | `name`, `kind`, `color`, `intensity`, `range`, `cone` (`KHR_lights_punctual`) |
 | `Camera` | `name`, `projection`, `yfov`, `aspect_ratio`, `magnification`, `znear`, `zfar`, `extras` |
 | `Extras` | `number`, `text`, `flag`, `numbers`, `object`, `has`, `keys`, `json` |
@@ -70,6 +73,21 @@ decoded: their bytes, or their file, are for the program's image library.
 **Error handling.** `Asset::load` returns an `Error` whose `code` is a `GltfError`, so
 `e.code == gltf::GltfError::NotFound as u32` tells a missing file from a broken one. An
 index past what the asset holds panics, saying which, as a `List` does.
+
+**Animations.** A Blender action is an animation, and its exporter writes an object's and its
+shape keys' as two: `pose` one at a time and `apply` the other to the same pose to play
+both. A pose holds every node as it is placed then, `world_transform` for an object,
+`weights` for one of shape keys, `Skin::joint_matrices_in` for one an armature moves:
+
+```dz
+let mut pose = walk.pose(time)
+blink.apply(&mut pose, time)
+let joints = skin.joint_matrices_in(&pose, &body)
+let vertices = primitive.skinned_positions(joints[..])
+```
+
+The matrices are glTF's joint matrices, so a shader that skins on the GPU takes them as
+they are. Times are in seconds, frame `f` at `f` over the frame rate as Blender writes them.
 
 **Stepping through.** `for mesh in asset.meshes()` steps through every mesh, and so for each
 kind; each such iterator's `len` is how many there are. `Scene::all_nodes` and
@@ -110,10 +128,7 @@ moves, shape keys among it, as `tests/rig.glb`, from Blender 5.2.
 
 ## What is not bound yet
 
-Animations; and the old `KHR_materials_pbrSpecularGlossiness`,
-which `KHR_materials_specular` replaced.
-A program that needs them can still read the file with this module and its animations
-with raylib's `rl::ModelAnimations::load`.
+The old `KHR_materials_pbrSpecularGlossiness`, which `KHR_materials_specular` replaced.
 
 ## Beside raylib
 

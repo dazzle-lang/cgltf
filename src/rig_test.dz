@@ -171,6 +171,68 @@ fn a_skinned_mesh_is_posed_by_its_joints() {
 }
 
 #[test]
+fn blenders_actions_are_animations() {
+    let a = rig()
+    assert(a.animation_count() == 2)
+    let wave = a.find_animation("Wave") or panic!("no wave")
+    let smiling = a.find_animation("Smiling") or panic!("no smiling")
+    // Frames 1 to 25 at 24 a second.
+    assert(near_rig(wave.start(), 1.0 / 24.0) && near_rig(wave.end(), 25.0 / 24.0))
+    // The arm's rotation keyed on every frame, a line between; what Blender keeps still, a
+    // step of two keys.
+    let arm = a.find_node("Arm") or panic!("no arm")
+    let mut turns: usize = 0
+    for c in wave.channels() {
+        let node = c.node() or panic!("no node")
+        if node.index() == arm.index() && c.path() == .Rotation {
+            assert(c.interpolation() == .Linear && c.times().len() == 25)
+            turns += 1
+        }
+    }
+    assert(turns == 1)
+    // The shape keys' weights, Smile's from none to a whole one.
+    let head = a.find_node("Head") or panic!("no head")
+    let c = smiling.channel(0)
+    assert(smiling.channel_count() == 1 && c.path() == .Weights)
+    assert((c.node() or panic!("no node")).index() == head.index())
+    let halfway = smiling.pose(13.0 / 24.0)
+    let mid = halfway.weights(head.index())
+    assert(mid.len() == 2 && near_rig(mid[0], 0.5) && near_rig(mid[1], 0.0))
+}
+
+#[test]
+fn an_action_poses_a_skinned_mesh() {
+    let a = rig()
+    let body = a.find_node("Body") or panic!("no body")
+    let skin = body.skin() or panic!("no skin")
+    let p = (body.mesh() or panic!("no mesh")).primitive(0)
+    let positions = p.positions()
+    let wave = a.find_animation("Wave") or panic!("no wave")
+    // On the first frame, as it rests.
+    let first = p.skinned_positions(skin.joint_matrices_in(&wave.pose(wave.start()), &body)[..])
+    for i in 0..positions.len() {
+        assert(near_rig3(first[i], positions[i]))
+    }
+    // On the last, the arm a quarter turned: Blender's up towards its -y, glTF's +z.
+    let mut pose = wave.pose(wave.end())
+    let last = p.skinned_positions(skin.joint_matrices_in(&pose, &body)[..])
+    for i in 0..positions.len() {
+        let v = positions[i]
+        if near_rig(v.y, 2.0) {
+            assert(near_rig3(last[i], Vec3{ x: v.x, y: 1.0 - v.z, z: 1.0 }))
+        } else if near_rig(v.y, 0.0) {
+            assert(near_rig3(last[i], v))
+        }
+    }
+    // Two actions at once: the smile placed in the wave's pose.
+    let smiling = a.find_animation("Smiling") or panic!("no smiling")
+    let head = a.find_node("Head") or panic!("no head")
+    smiling.apply(&mut pose, wave.end())
+    let w = pose.weights(head.index())
+    assert(near_rig(w[0], 1.0))
+}
+
+#[test]
 fn blenders_camera_is_a_camera() {
     let a = rig()
     let eye = a.find_node("Eye") or panic!("no eye")

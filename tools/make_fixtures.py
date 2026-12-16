@@ -57,6 +57,13 @@ class Buffer:
         self.accessors.append(acc)
         return len(self.accessors) - 1
 
+    def times(self, values):
+        """Key times, an animation's input, which must give its least and greatest."""
+        acc = self.floats([(v,) for v in values], "SCALAR")
+        self.accessors[acc]["min"] = [min(values)]
+        self.accessors[acc]["max"] = [max(values)]
+        return acc
+
     def indices(self, values):
         view = self.view(struct.pack("<%dH" % len(values), *values), 34963)
         self.accessors.append({"bufferView": view, "componentType": 5123,
@@ -185,6 +192,23 @@ features = {
                   "NORMAL": fbuf.floats([(1, 0, -1), (0, 0, 0), (0, 0, 0)], "VEC3")},
                  {"POSITION": fbuf.floats([(0, 0, 0), (2, 0, 0), (0, 0, 0)], "VEC3")},
              ]}]}],
+    # Each kind of interpolation, on what make_fixtures writes no other way: Car bounces up
+    # along a cubic spline, its first key's tangent out (0, 1, 0) a second; Map turns a
+    # quarter round y at once at 1 s; Blob's shape keys go from none to (1, 0.5) by 2 s.
+    "animations": [{"name": "Bounce", "extras": {"loop": True},
+                    "samplers": [
+                        {"input": fbuf.times([0, 1]), "interpolation": "CUBICSPLINE",
+                         "output": fbuf.floats([(0, 0, 0), (0, 0, 0), (0, 1, 0),
+                                                 (0, 0, 0), (0, 2, 0), (0, 0, 0)], "VEC3")},
+                        {"input": fbuf.times([0, 1]), "interpolation": "STEP",
+                         "output": fbuf.floats([(0, 0, 0, 1),
+                                                 (0, 0.70710678, 0, 0.70710678)], "VEC4")},
+                        {"input": fbuf.times([0, 2]),
+                         "output": fbuf.floats([(0,), (0,), (1,), (0.5,)], "SCALAR")}],
+                    "channels": [
+                        {"sampler": 0, "target": {"node": 2, "path": "translation"}},
+                        {"sampler": 1, "target": {"node": 1, "path": "rotation"}},
+                        {"sampler": 2, "target": {"node": 3, "path": "weights"}}]}],
     # A skin as Blender writes none: its skeleton named, and no inverse bind matrices.
     "skins": [{"name": "Bare", "joints": [3, 4], "skeleton": 3, "extras": {"rig": "test"}}],
     "cameras": [

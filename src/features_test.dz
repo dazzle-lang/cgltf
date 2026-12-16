@@ -207,6 +207,91 @@ fn a_shape_key_moves_vertices_by_its_weight() {
 }
 
 #[test]
+fn an_animation_has_channels_each_moving_a_node() {
+    each_feature(fn(a) {
+        assert(a.animation_count() == 1 && a.animations().len() == 1)
+        let bounce = a.find_animation("Bounce") or panic!("no animation")
+        assert(a.find_animation("Walk") == none && bounce.index() == 0)
+        assert((bounce.extras().flag("loop") or false) && bounce.channel_count() == 3)
+        assert(about(bounce.start(), 0.0) && about(bounce.end(), 2.0))
+        let mut names = List<String>()
+        for c in bounce.channels() {
+            names.push(String((c.node() or panic!("no node")).name()))
+        }
+        assert(names.len() == 3 && names[0].as_str() == "Car" && names[2].as_str() == "Blob")
+        let up = bounce.channel(0)
+        assert(up.path() == .Translation && up.interpolation() == .CubicSpline)
+        let turn = bounce.channel(1)
+        assert(turn.path() == .Rotation && turn.interpolation() == .Step)
+        let smile = bounce.channel(2)
+        assert(smile.path() == .Weights && smile.interpolation() == .Linear)
+        // A cubic spline's values are three to a key: its tangent in, value, tangent out.
+        let keys = up.values()
+        assert(keys.width == 3 && keys.count() == 6 && up.times().len() == 2)
+        assert(about(keys.get(4)[1], 2.0))
+        // A mesh's weights are as many to a key as it has targets.
+        assert(smile.values().width == 2 && smile.values().count() == 2)
+    })
+}
+
+#[test]
+fn a_channel_is_sampled_as_it_interpolates() {
+    each_feature(fn(a) {
+        let bounce = a.find_animation("Bounce") or panic!("no animation")
+        // Halfway along the spline: 0.125 of the tangent out, half of the value at 1 s.
+        let up = bounce.channel(0)
+        let mid = up.sample(0.5)
+        assert(mid.len() == 3 && about(mid[1], 1.125) && about(mid[0], 0.0))
+        // Before the first key, the first; after the last, the last.
+        assert(about(up.sample(-1.0)[1], 0.0) && about(up.sample(5.0)[1], 2.0))
+        // A step holds until the next key.
+        let turn = bounce.channel(1)
+        assert(about(turn.sample(0.99)[3], 1.0))
+        let turned = turn.sample(1.0)
+        assert(about(turned[1], 0.7071068) && about(turned[3], 0.7071068))
+        // A line between keys, each weight of its own.
+        let w = bounce.channel(2).sample(1.0)
+        assert(w.len() == 2 && about(w[0], 0.5) && about(w[1], 0.25))
+    })
+}
+
+#[test]
+fn a_pose_places_every_node_as_an_animation_does() {
+    each_feature(fn(a) {
+        let rest = a.rest_pose()
+        assert(rest.len() == a.node_count())
+        // At rest, every node is where the file places it.
+        let worlds = rest.world_transforms()
+        for node in a.nodes() {
+            let i = node.index()
+            let w = node.world_transform()
+            assert(about3(rest.world_transform(i).cols[3].xyz(), w.cols[3].xyz()))
+            assert(about3(worlds[i].cols[3].xyz(), w.cols[3].xyz()))
+        }
+        let car = a.find_node("Car") or panic!("no node")
+        let map = a.find_node("Map") or panic!("no node")
+        let blob = a.find_node("Blob") or panic!("no node")
+        let bounce = a.find_animation("Bounce") or panic!("no animation")
+        let mut pose = bounce.pose(0.5)
+        assert(about3(pose.translation(car.index()), Vec3{ x: 0.0, y: 1.125, z: 0.0 }))
+        assert(about(pose.rotation(map.index()).w, 1.0))
+        let w = pose.weights(blob.index())
+        assert(w.len() == 2 && about(w[0], 0.25) && about(w[1], 0.125))
+        // What no channel moves stays as it is: the node's scale, and other nodes.
+        assert(about3(pose.scale(car.index()), car.scale()))
+        let eye = a.find_node("Eye") or panic!("no node")
+        assert(about3(pose.translation(eye.index()), eye.translation()))
+        // Changed by hand, over what the animation does.
+        pose.set_translation(car.index(), Vec3{ x: 5.0, y: 0.0, z: 0.0 })
+        assert(about3(pose.world_transform(car.index()).cols[3].xyz(), Vec3{ x: 5.0, y: 0.0, z: 0.0 }))
+        // Applied to a pose, it moves what it moves and leaves the rest.
+        bounce.apply(&mut pose, 2.0)
+        assert(about3(pose.translation(car.index()), Vec3{ x: 0.0, y: 2.0, z: 0.0 }))
+        assert(about(pose.rotation(map.index()).y, 0.7071068))
+    })
+}
+
+#[test]
 fn a_skin_may_name_its_skeleton_and_no_bind_matrices() {
     each_feature(fn(a) {
         let bare = a.find_skin("Bare") or panic!("no skin")

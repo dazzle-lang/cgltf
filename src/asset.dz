@@ -291,6 +291,62 @@ impl Asset {
         return none
     }
 
+    /// How many animations the file holds.
+    pub fn animation_count(&self) -> usize {
+        return self.d().animations_count
+    }
+
+    /// The `index`th animation.
+    pub fn animation(&self, index: usize) -> Animation in self {
+        return Animation(&self, index)
+    }
+
+    /// Every animation of the file, in the file's order.
+    pub fn animations(&self) -> Animations in self {
+        return Animations(&self)
+    }
+
+    /// The first animation named `name`: a Blender action's.
+    pub fn find_animation(&self, name: &str) -> Animation? in self {
+        for i in 0..self.animation_count() {
+            let animation = Animation(&self, i)
+            if animation.name() == name {
+                return animation
+            }
+        }
+        return none
+    }
+
+    /// Every node as the file places it, before any animation moves it; `Animation::apply`
+    /// moves them.
+    pub fn rest_pose(&self) -> Pose {
+        let mut parents = List<usize?>()
+        let mut translations = List<Vec3>()
+        let mut rotations = List<Quat>()
+        let mut scales = List<Vec3>()
+        let mut fixed = List<bool>()
+        let mut matrices = List<Mat4>()
+        let mut weights = List<List<f32>>()
+        for i in 0..self.node_count() {
+            let node = Node(&self, i)
+            let n = unsafe {
+                &self.d().nodes[i]
+            }
+            fixed.push(n.has_matrix != 0)
+            matrices.push(node.local_transform())
+            let mut parent: usize? = none
+            if let p = node.parent() {
+                parent = p.index()
+            }
+            parents.push(parent)
+            translations.push(node.translation())
+            rotations.push(node.rotation())
+            scales.push(node.scale())
+            weights.push(node.weights())
+        }
+        return Pose(parents, translations, rotations, scales, fixed, matrices, weights)
+    }
+
     /// How many skins the file holds.
     pub fn skin_count(&self) -> usize {
         return self.d().skins_count
@@ -503,6 +559,10 @@ impl Asset {
             for i in 0..m.materials_count {
                 settle_name(m.materials[i].name)
                 settle(m.materials[i].extras.data)
+            }
+            for i in 0..m.animations_count {
+                settle_name(m.animations[i].name)
+                settle(m.animations[i].extras.data)
             }
             for i in 0..m.skins_count {
                 settle_name(m.skins[i].name)
