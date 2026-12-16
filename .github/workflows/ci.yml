@@ -126,14 +126,15 @@ jobs:
         run: |
           $dz = Join-Path $env:GITHUB_WORKSPACE "dazzle/target/debug/dz"
           if ($IsWindows) { $dz += ".exe" }
-          $files = (Get-ChildItem src -Filter *.dz).FullName
+          $files = @((Get-ChildItem src -Filter *.dz).FullName)
           & $dz fmt --check @files
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $dz check .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $dz test .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $files = (Get-ChildItem examples/viewer/src -Filter *.dz).FullName
+          # `@()`: one file is a string, and `@files` would pass it a character at a time.
+          $files = @((Get-ChildItem examples/viewer/src -Filter *.dz).FullName)
           & $dz fmt --check @files
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($IsLinux) {
