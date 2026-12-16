@@ -151,7 +151,9 @@ names = (b'{"asset": {"version": "2.0"}, "nodes": ['
 # tests/features.gltf and tests/features.glb: cameras.
 fbuf = Buffer()
 features = {
-    "asset": {"version": "2.0", "generator": "dazzle-lang/cgltf tests"},
+    "asset": {"version": "2.0", "generator": "dazzle-lang/cgltf tests",
+              "copyright": "\u00a9 Dazzle tests", "minVersion": "2.0"},
+    "extensionsRequired": ["KHR_texture_transform"],
     "scene": 0,
     "scenes": [{"name": "Features", "nodes": [0, 1, 2]}],
     "nodes": [
@@ -161,8 +163,11 @@ features = {
     ],
     # A car painted in its lacquer, blue in its "Night" variant and as it is in "Day".
     "meshes": [{"name": "Body", "primitives": [{
-        "attributes": {"POSITION": fbuf.floats([(0, 0, 0), (1, 0, 0), (0, 1, 0)], "VEC3")},
+        "attributes": {"POSITION": fbuf.floats([(0, 0, 0), (1, 0, 0), (0, 1, 0)], "VEC3"),
+                       # A custom attribute, as Blender writes a mesh's own.
+                       "_HEAT": fbuf.floats([(0.25,), (0.5,), (1,)], "SCALAR")},
         "material": 2,
+        "extras": {"lod": 1},
         "extensions": {"KHR_materials_variants": {"mappings": [
             {"material": 3, "variants": [1]}]}}}]}],
     "cameras": [
@@ -220,6 +225,9 @@ features = {
         # Not decoded, so not a real WebP: its header, which says what it is.
         {"name": "bumps", "bufferView": fbuf.view(b"RIFF\x04\x00\x00\x00WEBP"),
          "mimeType": "image/webp"},
+        # An image held as a `data:` URI, which says its type itself.
+        {"name": "dot", "uri": "data:image/png;base64,"
+            + base64.b64encode(png(1, 1, (255, 255, 255, 255))).decode()},
     ],
 }
 

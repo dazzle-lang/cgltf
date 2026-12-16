@@ -102,3 +102,48 @@ fn utf8_width(p: ^mut u8, i: usize, to: usize) -> usize {
     }
     return width
 }
+
+/// The base64 in `text` from `from`, decoded onto `out`, as a `data:` URI holds bytes: its
+/// `=` padding ends it, and its `%3D` escape of `=` too. `false` for text that is none.
+fn decode_base64(text: &[]u8, from: usize, out: &mut List<u8>) -> bool kills out@items {
+    let mut bits: u32 = 0
+    let mut count: u32 = 0
+    let mut i = from
+    while i < text.len {
+        let c = text[i]
+        i += 1
+        if c == 61 || c == 37 {
+            // `=`, or `%3D`, which is `=` too: the rest is padding.
+            return true
+        }
+        let v = base64_value(c) or return false
+        // Never more than 14 bits are waiting: 8 to come out, and 6 just in.
+        bits = (bits << 6 | v) & 0x3FFF
+        count += 6
+        if count >= 8 {
+            count -= 8
+            out.push((bits >> count & 0xFF) as u8)
+        }
+    }
+    return true
+}
+
+/// The six bits a base64 character stands for; `none` for one that is not base64.
+fn base64_value(c: u8) -> u32? {
+    if c >= 65 && c <= 90 {
+        return (c - 65) as u32
+    }
+    if c >= 97 && c <= 122 {
+        return (c - 97 + 26) as u32
+    }
+    if c >= 48 && c <= 57 {
+        return (c - 48 + 52) as u32
+    }
+    if c == 43 {
+        return 62
+    }
+    if c == 47 {
+        return 63
+    }
+    return none
+}

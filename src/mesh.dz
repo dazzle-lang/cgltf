@@ -242,7 +242,7 @@ pub view struct Primitive {
     }
 
     /// The attribute's accessor, null if it has none.
-    fn attribute(
+    fn accessor(
         &self,
         kind: native::cgltf_attribute_type,
         set: i32
@@ -299,9 +299,58 @@ pub view struct Primitive {
         }
     }
 
+    /// Its custom properties.
+    pub fn extras(&self) -> Extras in self@asset@* {
+        return m_asset.extras_of(&self.at().extras)
+    }
+
+    /// How many indices it has: three for each triangle of `Topology::Triangles`. Its
+    /// vertex count, for a primitive the file gives no indices.
+    pub fn index_count(&self) -> usize {
+        let acc = self.at().indices
+        if acc == null {
+            return self.vertex_count()
+        }
+        return unsafe {
+            acc[0].count
+        }
+    }
+
+    /// The names of its attributes, as the file writes them, in its order: `"POSITION"`,
+    /// `"NORMAL"`, `"TEXCOORD_0"`, and a custom one's, which begins with `_`. Blender's
+    /// exporter writes a mesh's own attributes so, `_HEAT`, with Data › Mesh › Attributes.
+    pub fn attribute_names(&self) -> List<String> {
+        let p = self.at()
+        let mut out = List<String>()
+        for i in 0..p.attributes_count {
+            let name = unsafe {
+                p.attributes[i].name
+            }
+            out.push(String(m_asset.text(name)))
+        }
+        return out
+    }
+
+    /// The attribute named `name`, any of `attribute_names`, as floats: a custom one,
+    /// `"_HEAT"`, or one this has a method for, `"TEXCOORD_1"`. `none` for a primitive
+    /// without.
+    pub fn attribute(&self, name: &str) -> Floats? {
+        let p = self.at()
+        for i in 0..p.attributes_count {
+            let a = unsafe {
+                &p.attributes[i]
+            }
+            if m_asset.text(a.name) == name {
+                let (values, width) = unpacked(a.data)
+                return Floats{ values: values, width: width }
+            }
+        }
+        return none
+    }
+
     /// How many vertices it has.
     pub fn vertex_count(&self) -> usize {
-        let p = self.attribute(.cgltf_attribute_type_position, 0)
+        let p = self.accessor(.cgltf_attribute_type_position, 0)
         if p == null {
             return 0
         }
@@ -312,23 +361,23 @@ pub view struct Primitive {
 
     /// Each vertex's position, in the mesh's own space.
     pub fn positions(&self) -> List<Vec3> {
-        return vec3s(self.attribute(.cgltf_attribute_type_position, 0))
+        return vec3s(self.accessor(.cgltf_attribute_type_position, 0))
     }
 
     /// Each vertex's normal; empty for a primitive with none.
     pub fn normals(&self) -> List<Vec3> {
-        return vec3s(self.attribute(.cgltf_attribute_type_normal, 0))
+        return vec3s(self.accessor(.cgltf_attribute_type_normal, 0))
     }
 
     /// Each vertex's tangent, `w` the sign of its bitangent; empty for a primitive with none.
     pub fn tangents(&self) -> List<Vec4> {
-        return vec4s(self.attribute(.cgltf_attribute_type_tangent, 0), 1.0)
+        return vec4s(self.accessor(.cgltf_attribute_type_tangent, 0), 1.0)
     }
 
     /// Each vertex's texture coordinates of the `set`th set, 0 the first: a Blender UV map.
     /// Empty for a primitive without.
     pub fn texcoords(&self, set: u32 = 0) -> List<Vec2> {
-        let floats = unpacked(self.attribute(.cgltf_attribute_type_texcoord, set as i32))
+        let floats = unpacked(self.accessor(.cgltf_attribute_type_texcoord, set as i32))
         let mut out = List<Vec2>()
         let (values, width) = floats
         let mut i: usize = 0
@@ -342,7 +391,7 @@ pub view struct Primitive {
     /// Each vertex's colour, linear RGBA from 0 to 1, of the `set`th set: a Blender colour
     /// attribute. An RGB one has an alpha of 1. Empty for a primitive without.
     pub fn colors(&self, set: u32 = 0) -> List<Vec4> {
-        return vec4s(self.attribute(.cgltf_attribute_type_color, set as i32), 1.0)
+        return vec4s(self.accessor(.cgltf_attribute_type_color, set as i32), 1.0)
     }
 
     /// Which vertices make its shape, by their index: each three a triangle, for
@@ -370,7 +419,7 @@ pub view struct Primitive {
 
     /// The box around its positions, as the file gives it: glTF requires one.
     pub fn bounds(&self) -> Bounds {
-        let p = self.attribute(.cgltf_attribute_type_position, 0)
+        let p = self.accessor(.cgltf_attribute_type_position, 0)
         if p == null {
             return Bounds{}
         }
@@ -392,6 +441,28 @@ pub view struct Primitive {
             out = out.joined(Bounds{ min: v, max: v })
         }
         return out
+    }
+}
+
+/// An attribute's values as floats, `width` to each vertex: one for a scalar, three for a
+/// vector of three, so the `i`th vertex's are `values[i * width..(i + 1) * width]`.
+pub struct Floats {
+    pub values: List<f32> = List<f32>()
+    pub width:  usize = 1
+}
+
+impl Floats {
+    /// How many vertices it has values for.
+    pub fn count(&self) -> usize {
+        if width == 0 {
+            return 0
+        }
+        return values.len() / width
+    }
+
+    /// The `i`th vertex's values, `width` of them.
+    pub fn get(&self, i: usize) -> &[]f32 in self@* {
+        return values[i * width..(i + 1) * width]
     }
 }
 

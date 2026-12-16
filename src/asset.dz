@@ -36,6 +36,9 @@ pub struct Asset {
     m: ^mut native::cgltf_data
     /// The folder of the file it was read from, `"levels/"`, which its images are named in.
     m_folder: String
+    /// The bytes of each image the file holds as a `data:` URI, by the image's index: empty
+    /// for every other image. cgltf reads such a buffer, and leaves such an image as text.
+    m_inline: List<List<u8>> = List<List<u8>>()
 }
 
 impl Asset {
@@ -51,7 +54,7 @@ impl Asset {
             return error(code_of(parsed) as u32, "cannot read {}: {}", path, why(parsed))
         }
         // From here the asset frees what was read, on every return.
-        let asset = Asset{ m: data, m_folder: folder_of(path) }
+        let mut asset = Asset{ m: data, m_folder: folder_of(path) }
         let loaded = native::dzcgltf_load_buffers(&options, data, c_path.as_cstr())
         if loaded != .cgltf_result_success {
             return error(code_of(loaded) as u32, "cannot read {}'s buffers: {}", path, why(loaded))
@@ -61,6 +64,7 @@ impl Asset {
             return error(code_of(valid) as u32, "{} is not valid glTF: {}", path, why(valid))
         }
         asset.settle_text()
+        asset.read_inline_images()
         return asset
     }
 
@@ -68,6 +72,46 @@ impl Asset {
     /// does not say.
     pub fn generator(&self) -> &str in self@* {
         return self.text(self.d().asset.generator)
+    }
+
+    /// Who may use the file, as its author writes it; empty if it does not say.
+    pub fn copyright(&self) -> &str in self@* {
+        return self.text(self.d().asset.copyright)
+    }
+
+    /// The version of glTF the file is written in: `"2.0"`.
+    pub fn version(&self) -> &str in self@* {
+        return self.text(self.d().asset.version)
+    }
+
+    /// The oldest version of glTF that reads the file; empty if it does not say.
+    pub fn min_version(&self) -> &str in self@* {
+        return self.text(self.d().asset.min_version)
+    }
+
+    /// The extensions the file uses, `"KHR_lights_punctual"`, in its order.
+    pub fn extensions_used(&self) -> List<String> {
+        let d = self.d()
+        let mut out = List<String>()
+        for i in 0..d.extensions_used_count {
+            out.push(String(self.text(unsafe {
+                d.extensions_used[i]
+            })))
+        }
+        return out
+    }
+
+    /// The extensions without which the file cannot be read right, in its order: cgltf
+    /// reads those it knows, and a program may refuse a file needing one it does not.
+    pub fn extensions_required(&self) -> List<String> {
+        let d = self.d()
+        let mut out = List<String>()
+        for i in 0..d.extensions_required_count {
+            out.push(String(self.text(unsafe {
+                d.extensions_required[i]
+            })))
+        }
+        return out
     }
 
     /// The file's own custom properties.
@@ -330,6 +374,35 @@ impl Asset {
         }
     }
 
+    /// The bytes of the `index`th image, held as a `data:` URI; empty for one that is not.
+    pub(module) fn inline_image(&self, index: usize) -> &[]u8 in self@* {
+        if index >= m_inline.len() {
+            return "" as &[]u8
+        }
+        return m_inline[index][..]
+    }
+
+    /// Each image a `data:` URI holds, decoded: its base64 after the comma.
+    fn read_inline_images(&mut self) kills self.m_inline@items {
+        for i in 0..self.d().images_count {
+            let mut bytes = List<u8>()
+            let uri = self.text(unsafe {
+                m.images[i].uri
+            })
+            if uri.starts_with("data:") {
+                let raw = uri as &[]u8
+                let mut comma: usize = 0
+                while comma < raw.len && raw[comma] != 44 {
+                    comma += 1
+                }
+                if comma < raw.len && !decode_base64(raw, comma + 1, &mut bytes) {
+                    bytes.clear()
+                }
+            }
+            m_inline.push(bytes)
+        }
+    }
+
     /// Where the JSON starts in the file's bytes, which cgltf keeps: a `.glb`'s after its
     /// header and its first chunk's, 12 and 8 bytes.
     fn json_at(&self) -> usize {
@@ -364,6 +437,15 @@ impl Asset {
     fn settle_text(&self) {
         unsafe {
             settle_name(m.asset.generator)
+            settle_name(m.asset.copyright)
+            settle_name(m.asset.version)
+            settle_name(m.asset.min_version)
+            for i in 0..m.extensions_used_count {
+                settle_name(m.extensions_used[i])
+            }
+            for i in 0..m.extensions_required_count {
+                settle_name(m.extensions_required[i])
+            }
             settle(m.extras.data)
             for i in 0..m.scenes_count {
                 settle_name(m.scenes[i].name)
@@ -380,6 +462,13 @@ impl Asset {
                 if e.data == null && self.in_json(e) {
                     let at = self.json_at()
                     settle_bytes(m.file_data as ^mut u8, at + e.start_offset, at + e.end_offset)
+                }
+                for j in 0..m.meshes[i].primitives_count {
+                    let p = &m.meshes[i].primitives[j]
+                    settle(p.extras.data)
+                    for k in 0..p.attributes_count {
+                        settle_name(p.attributes[k].name)
+                    }
                 }
             }
             for i in 0..m.materials_count {

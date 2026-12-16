@@ -1,8 +1,13 @@
 {
  "asset": {
   "version": "2.0",
-  "generator": "dazzle-lang/cgltf tests"
+  "generator": "dazzle-lang/cgltf tests",
+  "copyright": "\u00a9 Dazzle tests",
+  "minVersion": "2.0"
  },
+ "extensionsRequired": [
+  "KHR_texture_transform"
+ ],
  "scene": 0,
  "scenes": [
   {
@@ -44,9 +49,13 @@
    "primitives": [
     {
      "attributes": {
-      "POSITION": 0
+      "POSITION": 0,
+      "_HEAT": 1
      },
      "material": 2,
+     "extras": {
+      "lod": 1
+     },
      "extensions": {
       "KHR_materials_variants": {
        "mappings": [
@@ -249,13 +258,17 @@
  "images": [
   {
    "name": "bricks",
-   "bufferView": 1,
+   "bufferView": 2,
    "mimeType": "image/png"
   },
   {
    "name": "bumps",
-   "bufferView": 2,
+   "bufferView": 3,
    "mimeType": "image/webp"
+  },
+  {
+   "name": "dot",
+   "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII="
   }
  ],
  "bufferViews": [
@@ -268,11 +281,17 @@
   {
    "buffer": 0,
    "byteOffset": 36,
+   "byteLength": 12,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 48,
    "byteLength": 74
   },
   {
    "buffer": 0,
-   "byteOffset": 112,
+   "byteOffset": 124,
    "byteLength": 12
   }
  ],
@@ -292,12 +311,18 @@
     1,
     0
    ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3,
+   "type": "SCALAR"
   }
  ],
  "buffers": [
   {
-   "byteLength": 124,
-   "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAiVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGNocFD4D8IMMAYAQLQHfcG590wAAAAASUVORK5CYIIAAFJJRkYEAAAAV0VCUA=="
+   "byteLength": 136,
+   "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAACAPgAAAD8AAIA/iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGNocFD4D8IMMAYAQLQHfcG590wAAAAASUVORK5CYIIAAFJJRkYEAAAAV0VCUA=="
   }
  ]
 }

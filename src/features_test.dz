@@ -98,6 +98,64 @@ fn a_primitive_has_a_material_in_each_variant() {
 }
 
 #[test]
+fn the_asset_says_who_may_use_it_and_what_it_needs() {
+    each_feature(fn(a) {
+        assert(a.copyright() == "© Dazzle tests" && a.version() == "2.0")
+        assert(a.min_version() == "2.0")
+        let required = a.extensions_required()
+        assert(required.len() == 1 && required[0].as_str() == "KHR_texture_transform")
+        let used = a.extensions_used()
+        assert(used.len() == 12 && used[0].as_str() == "KHR_texture_transform")
+    })
+}
+
+#[test]
+fn a_primitive_has_its_custom_attributes_and_extras() {
+    each_feature(fn(a) {
+        let car = a.find_node("Car") or panic!("no car")
+        let p = (car.mesh() or panic!("no mesh")).primitive(0)
+        let names = p.attribute_names()
+        assert(names.len() == 2 && names[0].as_str() == "POSITION")
+        assert(names[1].as_str() == "_HEAT")
+        let heat = p.attribute("_HEAT") or panic!("no heat")
+        assert(heat.width == 1 && heat.count() == 3 && heat.get(2)[0] == 1.0)
+        let position = p.attribute("POSITION") or panic!("no position")
+        assert(position.width == 3 && position.get(1)[0] == 1.0)
+        assert(p.attribute("_COLD") == none)
+        // No indices: one for each vertex.
+        assert(p.index_count() == 3 && p.extras().number("lod") == 1.0)
+    })
+}
+
+#[test]
+fn an_image_may_be_a_data_uri() {
+    each_feature(fn(a) {
+        let dot = a.find_image("dot") or panic!("no image")
+        assert(dot.mime_type() == "image/png" && dot.uri() == "" && dot.path() == none)
+        let bytes = dot.bytes()
+        // A PNG's signature, and its end.
+        assert(bytes.len > 40 && bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78)
+        assert(bytes[bytes.len - 4] == 174 && bytes[bytes.len - 1] == 130)
+        let bricks = a.find_image("bricks") or panic!("no image")
+        assert(bricks.mime_type() == "image/png" && bricks.bytes()[1] == 80)
+    })
+}
+
+#[test]
+fn base64_is_read_as_a_data_uri_writes_it() {
+    let mut out = List<u8>()
+    assert(decode_base64("x,TWFu" as &[]u8, 2, &mut out))
+    assert(out.len() == 3 && out[0] == 77 && out[1] == 97 && out[2] == 110)
+    out.clear()
+    // Padding, and padding escaped.
+    assert(decode_base64("TWE=" as &[]u8, 0, &mut out) && out.len() == 2 && out[1] == 97)
+    out.clear()
+    assert(decode_base64("TQ%3D%3D" as &[]u8, 0, &mut out) && out.len() == 1 && out[0] == 77)
+    out.clear()
+    assert(!decode_base64("T*Q" as &[]u8, 0, &mut out))
+}
+
+#[test]
 fn a_normal_map_may_be_a_webp_alone() {
     each_feature(fn(a) {
         let tiled = a.find_material("Tiled") or panic!("no material")

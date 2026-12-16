@@ -432,10 +432,21 @@ pub view struct Image {
         return m_asset.text(self.at().name)
     }
 
-    /// Its type, `"image/png"` or `"image/jpeg"`; empty if the file does not say, which it
-    /// need not for a file beside a `.gltf`, whose extension says.
+    /// Its type, `"image/png"` or `"image/jpeg"`: the file's, or a `data:` URI's own,
+    /// `data:image/png;base64,…`. Empty if neither says, which a file beside a `.gltf` need
+    /// not, its extension saying.
     pub fn mime_type(&self) -> &str in self@asset@* {
-        return m_asset.text(self.at().mime_type)
+        let given = m_asset.text(self.at().mime_type)
+        let uri = m_asset.text(self.at().uri)
+        if given != "" || !uri.starts_with("data:") {
+            return given
+        }
+        let raw = uri as &[]u8
+        let mut end: usize = 5
+        while end < raw.len && raw[end] != 59 && raw[end] != 44 {
+            end += 1
+        }
+        return uri.cut_bytes(5, end)
     }
 
     /// The file it is, as the asset names it: relative to the asset's folder, its `%20`s
@@ -461,11 +472,11 @@ pub view struct Image {
     }
 
     /// The image's bytes, a PNG or a JPEG as they are, when the asset holds them, as a `.glb`
-    /// does; empty for an image in a file of its own.
+    /// does, or a `data:` URI; empty for an image in a file of its own.
     pub fn bytes(&self) -> &[]u8 in self@asset@* {
         let view = self.at().buffer_view
         if view == null {
-            return NOTHING
+            return m_asset.inline_image(m_index)
         }
         let data = native::dzcgltf_buffer_view_data(view)
         if data == null {
