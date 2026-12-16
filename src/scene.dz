@@ -41,4 +41,47 @@ pub view struct Scene {
     pub fn nodes(&self) -> Nodes in self@asset {
         return Nodes(m_asset, .Roots{ scene: m_index })
     }
+
+    /// Every node of the scene, its top and all under it, depth first: each before its
+    /// children, in the file's order. `Asset::nodes` is every node of every scene.
+    pub fn all_nodes(&self) -> Nodes in self@asset {
+        let mut tops = List<usize>()
+        for top in self.nodes() {
+            tops.push(top.index())
+        }
+        return Nodes(m_asset, .Picked{ nodes: depth_first(m_asset, tops) })
+    }
+}
+
+/// Steps through the asset's scenes: `for scene in asset.scenes()`.
+pub view struct Scenes {
+    m_asset: &Asset
+    m_at:    usize = 0
+
+    tie @asset = m_asset
+
+    pub(module) Scenes(asset: &Asset into @asset) {
+        m_asset = asset
+    }
+
+    /// How many there are, those stepped through already among them.
+    pub fn len(&self) -> usize {
+        return m_asset.scene_count()
+    }
+}
+
+impl Iterate for Scenes {
+    type Item = Scene
+
+    fn valid(&self) -> bool {
+        return m_at < m_asset.scene_count()
+    }
+
+    fn get(&mut self) -> Scene in self@asset {
+        return Scene(m_asset, m_at)
+    }
+
+    fn advance(&mut self) {
+        m_at += 1
+    }
 }

@@ -194,6 +194,135 @@ fn a_material_has_its_colours_and_its_image() {
 }
 
 #[test]
+fn each_kind_is_stepped_through_in_the_files_order() {
+    each(fn(a) {
+        let mut names = List<String>()
+        for scene in a.scenes() {
+            names.push(String(scene.name()))
+        }
+        for mesh in a.meshes() {
+            names.push(String(mesh.name()))
+        }
+        for material in a.materials() {
+            names.push(String(material.name()))
+        }
+        for light in a.lights() {
+            names.push(String(light.name()))
+        }
+        for image in a.images() {
+            names.push(String(image.name()))
+        }
+        let want = ["Level", "Triangle", "Quad", "Red", "Ground", "Sun", "red"]
+        assert(names.len() == want.len)
+        for i in 0..want.len {
+            assert(names[i].as_str() == want[i])
+        }
+        assert(a.scenes().len() == 1 && a.meshes().len() == 2 && a.materials().len() == 2)
+        assert(a.lights().len() == 1 && a.images().len() == 1)
+        assert(a.mesh(0).primitives().len() == 1)
+    })
+}
+
+#[test]
+fn each_kind_is_found_by_its_name() {
+    each(fn(a) {
+        let scene = a.find_scene("Level") or panic!("no scene")
+        let quad = a.find_mesh("Quad") or panic!("no mesh")
+        let ground = a.find_material("Ground") or panic!("no material")
+        let sun = a.find_light("Sun") or panic!("no light")
+        let red = a.find_image("red") or panic!("no image")
+        assert(scene.index() == 0 && quad.index() == 1 && ground.index() == 1)
+        assert(sun.index() == 0 && red.index() == 0)
+        assert(a.find_scene("Nowhere") == none && a.find_mesh("Nothing") == none)
+        assert(a.find_material("Nothing") == none && a.find_light("Nothing") == none)
+        assert(a.find_image("Nothing") == none)
+    })
+}
+
+#[test]
+fn a_scenes_tree_is_walked_depth_first() {
+    each(fn(a) {
+        let scene = a.default_scene() or panic!("no scene")
+        let mut names = List<String>()
+        for node in scene.all_nodes() {
+            names.push(String(node.name()))
+        }
+        // The sword is the player's child, so after the player and before the lamp.
+        let want = ["Floor", "Player", "Sword", "Lamp"]
+        assert(names.len() == want.len && scene.all_nodes().len() == 4)
+        for i in 0..want.len {
+            assert(names[i].as_str() == want[i])
+        }
+        let player = a.find_node("Player") or panic!("no player")
+        let mut under = List<String>()
+        for node in player.descendants() {
+            under.push(String(node.name()))
+        }
+        assert(under.len() == 1 && under[0].as_str() == "Sword")
+        let sword = player.find_child("Sword") or panic!("no sword")
+        assert(sword.index() == 2 && sword.descendants().len() == 0)
+        // Only its children: the floor is the player's sibling.
+        assert(player.find_child("Floor") == none)
+    })
+}
+
+#[test]
+fn a_mesh_knows_the_nodes_that_draw_it() {
+    each(fn(a) {
+        let mut drawing = List<usize>()
+        for node in a.mesh(0).nodes() {
+            drawing.push(node.index())
+        }
+        assert(drawing.len() == 1 && drawing[0] == 1)
+        let floor = a.mesh(1).nodes()
+        assert(floor.len() == 1)
+    })
+}
+
+#[test]
+fn a_nodes_world_rotation_and_scale_are_its_own_and_its_parents() {
+    each(fn(a) {
+        let player = a.find_node("Player") or panic!("no player")
+        let turn = player.world_rotation()
+        assert(near(turn.y, 0.7071068) && near(turn.w, 0.7071068) && near(turn.x, 0.0))
+        assert(near3(player.world_scale(), Vec3{ x: 1.0, y: 1.0, z: 1.0 }))
+        // The sword is turned with the player, which it is a child of.
+        let sword = a.find_node("Sword") or panic!("no sword")
+        let held = sword.world_rotation()
+        assert(near(held.y, 0.7071068) && near(held.w, 0.7071068) && near(held.z, 0.0))
+        let floor = a.find_node("Floor") or panic!("no floor")
+        assert(near3(floor.world_scale(), Vec3{ x: 10.0, y: 1.0, z: 10.0 }))
+        assert(near(floor.world_rotation().w, 1.0))
+    })
+}
+
+/// Whether two rotations are the same: `q` and `-q` turn alike.
+fn same_turn(a: Quat, b: Quat) -> bool {
+    let d = a.dot(b)
+    return near(d, 1.0) || near(d, -1.0)
+}
+
+#[test]
+fn a_rotation_is_read_back_from_its_matrix() {
+    // A quarter turn, and a half turn around each axis: the half turns' matrices have a
+    // trace of -1, so each is read from its own largest diagonal.
+    let turns = [
+        Quat::from_axis_angle(Vec3{ x: 0.0, y: 1.0, z: 0.0 }, 1.5707964),
+        Quat::from_axis_angle(Vec3{ x: 1.0, y: 0.0, z: 0.0 }, 3.1415927),
+        Quat::from_axis_angle(Vec3{ x: 0.0, y: 1.0, z: 0.0 }, 3.1415927),
+        Quat::from_axis_angle(Vec3{ x: 0.0, y: 0.0, z: 1.0 }, 3.1415927),
+        Quat::from_axis_angle(Vec3{ x: 1.0, y: 2.0, z: 3.0 }, 2.5),
+    ]
+    for q in turns {
+        let m = q.to_mat4()
+        assert(same_turn(rotation_of(m.cols[0].xyz(), m.cols[1].xyz(), m.cols[2].xyz()), q))
+    }
+    // A mirror is a negative scale, and what is left a rotation.
+    let mirrored = Mat4::scaling(Vec3{ x: -2.0, y: 3.0, z: 4.0 })
+    assert(near3(scale_of(mirrored), Vec3{ x: -2.0, y: 3.0, z: 4.0 }))
+}
+
+#[test]
 fn a_name_is_read_as_the_file_means_it() {
     let a = Asset::load("tests/names.gltf") or { e ->
         panic!("{}", e.message)

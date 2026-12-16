@@ -40,6 +40,18 @@ fn blenders_level_is_its_objects() {
         for top in scene.nodes() {
             assert(top.parent() == none && top.name() != "Sword")
         }
+        // All of them, the sword right after the player it is under.
+        assert(scene.all_nodes().len() == 9)
+        let mut after_player = false
+        for node in scene.all_nodes() {
+            if after_player {
+                assert(node.name() == "Sword")
+            }
+            after_player = node.name() == "Player"
+        }
+        let player = named(a, "Player")
+        let sword = player.find_child("Sword") or panic!("no sword")
+        assert(sword.extras().has("socket"))
     })
 }
 
@@ -100,6 +112,15 @@ fn linked_duplicates_draw_one_mesh() {
         let one = named(a, "Enemy.001").mesh() or panic!("no mesh")
         let two = named(a, "Enemy.002").mesh() or panic!("no mesh")
         assert(one.index() == two.index())
+        // And the mesh knows both.
+        let mut drawing = List<String>()
+        for node in one.nodes() {
+            drawing.push(String(node.name()))
+        }
+        assert(drawing.len() == 2 && drawing[0].as_str() == "Enemy.001")
+        assert(drawing[1].as_str() == "Enemy.002")
+        let goblin = a.find_mesh("Goblin") or panic!("no goblin")
+        assert(goblin.index() == one.index())
         let p = one.primitive(0)
         // A cube's 6 faces, 4 corners each with their own normal, in 12 triangles.
         assert(p.vertex_count() == 24 && p.normals().len() == 24 && p.indices().len() == 36)

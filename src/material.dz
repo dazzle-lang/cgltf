@@ -219,6 +219,72 @@ pub view struct Image {
     }
 }
 
+/// Steps through the asset's materials: `for material in asset.materials()`.
+pub view struct Materials {
+    m_asset: &Asset
+    m_at:    usize = 0
+
+    tie @asset = m_asset
+
+    pub(module) Materials(asset: &Asset into @asset) {
+        m_asset = asset
+    }
+
+    /// How many there are, those stepped through already among them.
+    pub fn len(&self) -> usize {
+        return m_asset.material_count()
+    }
+}
+
+impl Iterate for Materials {
+    type Item = Material
+
+    fn valid(&self) -> bool {
+        return m_at < m_asset.material_count()
+    }
+
+    fn get(&mut self) -> Material in self@asset {
+        return Material(m_asset, m_at)
+    }
+
+    fn advance(&mut self) {
+        m_at += 1
+    }
+}
+
+/// Steps through the asset's images: `for image in asset.images()`.
+pub view struct Images {
+    m_asset: &Asset
+    m_at:    usize = 0
+
+    tie @asset = m_asset
+
+    pub(module) Images(asset: &Asset into @asset) {
+        m_asset = asset
+    }
+
+    /// How many there are, those stepped through already among them.
+    pub fn len(&self) -> usize {
+        return m_asset.image_count()
+    }
+}
+
+impl Iterate for Images {
+    type Item = Image
+
+    fn valid(&self) -> bool {
+        return m_at < m_asset.image_count()
+    }
+
+    fn get(&mut self) -> Image in self@asset {
+        return Image(m_asset, m_at)
+    }
+
+    fn advance(&mut self) {
+        m_at += 1
+    }
+}
+
 /// No bytes.
 const NOTHING: &[]u8 = "" as &[]u8
 

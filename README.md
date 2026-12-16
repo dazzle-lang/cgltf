@@ -47,10 +47,10 @@ load of the same file:
 
 | | |
 |---|---|
-| `Asset` | `load`, `scene`, `default_scene`, `node`, `nodes`, `find_node`, `mesh`, `material`, `light`, `image`, their counts, `generator`, `extras` |
-| `Scene` | `name`, `nodes` (its top), `extras` |
-| `Node` | `name`, `parent`, `children`, `translation`, `rotation`, `scale`, `local_transform`, `world_transform`, `world_position`, `mesh`, `light`, `extras`, `index` |
-| `Mesh` | `name`, `primitives`, `bounds`, `extras` |
+| `Asset` | `load`, `default_scene`, `generator`, `extras`; of each kind, scenes, nodes, meshes, materials, lights and images, one by its index (`mesh(i)`), all of them (`meshes()`), the first of a name (`find_mesh`) and how many (`mesh_count`) |
+| `Scene` | `name`, `nodes` (its top), `all_nodes` (its whole tree), `extras` |
+| `Node` | `name`, `parent`, `children`, `descendants`, `find_child`, `translation`, `rotation`, `scale`, `local_transform`, `world_transform`, `world_position`, `world_rotation`, `world_scale`, `mesh`, `light`, `extras`, `index` |
+| `Mesh` | `name`, `primitives`, `bounds`, `nodes` (those that draw it), `extras` |
 | `Primitive` | `positions`, `normals`, `tangents`, `texcoords`, `colors`, `indices`, `vertex_count`, `topology`, `bounds`, `material` |
 | `Material` | `name`, `base_color`, `metallic`, `roughness`, `emissive`, `alpha_mode`, `alpha_cutoff`, `double_sided`, `unlit`, and the images of each: `base_color_image`, `metallic_roughness_image`, `normal_image`, `occlusion_image`, `emissive_image` |
 | `Image` | `name`, `mime_type`, `bytes` (what a `.glb` holds), `uri` and `path` (a file beside a `.gltf`) |
@@ -67,6 +67,11 @@ decoded: their bytes, or their file, are for the program's image library.
 **Error handling.** `Asset::load` returns an `Error` whose `code` is a `GltfError`, so
 `e.code == gltf::GltfError::NotFound as u32` tells a missing file from a broken one. An
 index past what the asset holds panics, saying which, as a `List` does.
+
+**Stepping through.** `for mesh in asset.meshes()` steps through every mesh, and so for each
+kind; each such iterator's `len` is how many there are. `Scene::all_nodes` and
+`Node::descendants` walk a tree depth first, each node before its children, and
+`Mesh::nodes` steps through the nodes that draw a mesh: Blender's linked duplicates.
 
 ## From Blender
 

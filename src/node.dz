@@ -57,6 +57,33 @@ pub view struct Node {
         return Nodes(m_asset, .Children{ node: m_index })
     }
 
+    /// Every node under it, its children and theirs, depth first: each before its children,
+    /// children in the file's order. Not the node itself.
+    pub fn descendants(&self) -> Nodes in self@asset {
+        let mut tops = List<usize>()
+        for child in self.children() {
+            tops.push(child.index())
+        }
+        return Nodes(m_asset, .Picked{ nodes: depth_first(m_asset, tops) })
+    }
+
+    /// Its first child named `name`; `none` if it has none. Only its children: `descendants`
+    /// steps through their children too.
+    pub fn find_child(&self, name: &str) -> Node? in self@asset {
+        // By index, not `children()`: `dz` takes what that steps through as in the node
+        // itself rather than in its asset, which spec §6.7 says it is not.
+        for i in 0..self.child_count() {
+            let child = unsafe {
+                self.at().children[i]
+            }
+            let node = Node(m_asset, native::dzcgltf_node_index(m_asset.data(), child))
+            if node.name() == name {
+                return node
+            }
+        }
+        return none
+    }
+
     /// Where it is, relative to its parent: `[0, 0, 0]` unless the file says.
     ///
     /// A node may give its transform as a matrix instead, which Blender's exporter does not:
@@ -107,6 +134,26 @@ pub view struct Node {
         return self.world_transform().cols[3].xyz()
     }
 
+    /// How it is turned in the scene: the world transform's rotation, with its scale taken
+    /// out. A node scaled to nothing on an axis has no rotation to read, and gives none.
+    pub fn world_rotation(&self) -> Quat {
+        let m = self.world_transform()
+        let s = scale_of(m)
+        if s.x == 0.0 || s.y == 0.0 || s.z == 0.0 {
+            return Quat{}
+        }
+        return rotation_of(m.cols[0].xyz() * (1.0 / s.x), m.cols[1].xyz() * (1.0 / s.y), m.cols[2].xyz() * (1.0 / s.z))
+    }
+
+    /// How it is scaled in the scene: the world transform's scale. A node mirrored by a
+    /// negative scale, its own or a parent's, has a negative `x`.
+    ///
+    /// A parent scaled unevenly with a child turned under it shears the child, which no
+    /// scale and rotation make: this is then the length of each of its axes.
+    pub fn world_scale(&self) -> Vec3 {
+        return scale_of(self.world_transform())
+    }
+
     /// The mesh it draws; `none` for a node that draws nothing.
     pub fn mesh(&self) -> Mesh? in self@asset {
         let mesh = self.at().mesh
@@ -140,7 +187,7 @@ pub view struct Nodes {
         m_asset = asset
         m_of = of
         m_count = unsafe {
-            switch of {
+            switch m_of {
                 case All {
                     asset.data()[0].nodes_count
                 }
@@ -149,6 +196,9 @@ pub view struct Nodes {
                 }
                 case Roots(r) {
                     asset.data()[0].scenes[r.scene].nodes_count
+                }
+                case Picked(&p) {
+                    p.nodes.len()
                 }
             }
         }
@@ -167,6 +217,59 @@ pub(module) union NodesOf {
     Children { node: usize }
     /// The top of the scene of this index.
     Roots { scene: usize }
+    /// These, by their index, in this order: a tree walked, or the nodes that draw a mesh.
+    Picked { nodes: List<usize> }
+}
+
+/// The nodes under `tops` and `tops` themselves, by their index: each before its children,
+/// depth first, `tops` and each node's children in their order.
+pub(module) fn depth_first(asset: &Asset, tops: List<usize>) -> List<usize> {
+    let mut out = List<usize>()
+    // What is still to visit, the next last.
+    let mut stack = tops
+    stack.reverse()
+    loop {
+        let n = stack.pop() or break
+        out.push(n)
+        let mut children = List<usize>()
+        for child in asset.node(n).children() {
+            children.push(child.index())
+        }
+        children.reverse()
+        for c in children {
+            stack.push(c)
+        }
+    }
+    return out
+}
+
+/// The length of each of a transform's axes, `x` negative for one that mirrors.
+fn scale_of(m: Mat4) -> Vec3 {
+    let mut s = Vec3{ x: m.cols[0].xyz().length(), y: m.cols[1].xyz().length(), z: m.cols[2].xyz().length() }
+    if m.determinant() < 0.0 {
+        s.x = -s.x
+    }
+    return s
+}
+
+/// The rotation whose matrix has these columns, each of length 1 and at right angles to the
+/// others (Shepperd's method: from the largest of the four, which is never near zero).
+fn rotation_of(x: Vec3, y: Vec3, z: Vec3) -> Quat {
+    let trace = x.x + y.y + z.z
+    if trace > 0.0 {
+        let s = (trace + 1.0).sqrt() * 2.0
+        return Quat{ w: 0.25 * s, x: (y.z - z.y) / s, y: (z.x - x.z) / s, z: (x.y - y.x) / s }
+    }
+    if x.x > y.y && x.x > z.z {
+        let s = (1.0 + x.x - y.y - z.z).sqrt() * 2.0
+        return Quat{ w: (y.z - z.y) / s, x: 0.25 * s, y: (y.x + x.y) / s, z: (z.x + x.z) / s }
+    }
+    if y.y > z.z {
+        let s = (1.0 + y.y - x.x - z.z).sqrt() * 2.0
+        return Quat{ w: (z.x - x.z) / s, x: (y.x + x.y) / s, y: 0.25 * s, z: (z.y + y.z) / s }
+    }
+    let s = (1.0 + z.z - x.x - y.y).sqrt() * 2.0
+    return Quat{ w: (x.y - y.x) / s, x: (z.x + x.z) / s, y: (z.y + y.z) / s, z: 0.25 * s }
 }
 
 impl Iterate for Nodes {
@@ -188,6 +291,9 @@ impl Iterate for Nodes {
                 }
                 case Roots(r) {
                     data[0].scenes[r.scene].nodes[m_at]
+                }
+                case Picked(&p) {
+                    return Node(m_asset, p.nodes[m_at])
                 }
             }
         }

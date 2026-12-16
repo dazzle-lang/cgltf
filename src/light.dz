@@ -86,3 +86,36 @@ pub view struct Light {
         return (l.spot_inner_cone_angle, l.spot_outer_cone_angle)
     }
 }
+
+/// Steps through the asset's lights: `for light in asset.lights()`.
+pub view struct Lights {
+    m_asset: &Asset
+    m_at:    usize = 0
+
+    tie @asset = m_asset
+
+    pub(module) Lights(asset: &Asset into @asset) {
+        m_asset = asset
+    }
+
+    /// How many there are, those stepped through already among them.
+    pub fn len(&self) -> usize {
+        return m_asset.light_count()
+    }
+}
+
+impl Iterate for Lights {
+    type Item = Light
+
+    fn valid(&self) -> bool {
+        return m_at < m_asset.light_count()
+    }
+
+    fn get(&mut self) -> Light in self@asset {
+        return Light(m_asset, m_at)
+    }
+
+    fn advance(&mut self) {
+        m_at += 1
+    }
+}

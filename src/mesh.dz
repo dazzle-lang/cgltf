@@ -37,6 +37,19 @@ pub view struct Mesh {
         return m_asset.extras_of(&self.at().extras)
     }
 
+    /// The nodes that draw it, in the file's order: Blender's linked duplicates of one
+    /// object, or none for a mesh no node draws.
+    pub fn nodes(&self) -> Nodes in self@asset {
+        let mut drawing = List<usize>()
+        for node in m_asset.nodes() {
+            let mesh = node.mesh() or continue
+            if mesh.index() == m_index {
+                drawing.push(node.index())
+            }
+        }
+        return Nodes(m_asset, .Picked{ nodes: drawing })
+    }
+
     /// How many primitives it has.
     pub fn primitive_count(&self) -> usize {
         return self.at().primitives_count
@@ -68,6 +81,39 @@ pub view struct Mesh {
     }
 }
 
+/// Steps through the asset's meshes: `for mesh in asset.meshes()`.
+pub view struct Meshes {
+    m_asset: &Asset
+    m_at:    usize = 0
+
+    tie @asset = m_asset
+
+    pub(module) Meshes(asset: &Asset into @asset) {
+        m_asset = asset
+    }
+
+    /// How many there are, those stepped through already among them.
+    pub fn len(&self) -> usize {
+        return m_asset.mesh_count()
+    }
+}
+
+impl Iterate for Meshes {
+    type Item = Mesh
+
+    fn valid(&self) -> bool {
+        return m_at < m_asset.mesh_count()
+    }
+
+    fn get(&mut self) -> Mesh in self@asset {
+        return Mesh(m_asset, m_at)
+    }
+
+    fn advance(&mut self) {
+        m_at += 1
+    }
+}
+
 /// Steps through a mesh's primitives: `for p in mesh.primitives()`.
 pub view struct Primitives {
     m_asset: &Asset
@@ -79,6 +125,11 @@ pub view struct Primitives {
     pub(module) Primitives(asset: &Asset into @asset, mesh: usize) {
         m_asset = asset
         m_mesh = mesh
+    }
+
+    /// How many there are, those stepped through already among them.
+    pub fn len(&self) -> usize {
+        return m_asset.mesh(m_mesh).primitive_count()
     }
 }
 
