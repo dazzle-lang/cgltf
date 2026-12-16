@@ -66,10 +66,98 @@
    }
   }
  ],
+ "extensionsUsed": [
+  "KHR_texture_transform",
+  "EXT_texture_webp"
+ ],
+ "materials": [
+  {
+   "name": "Tiled",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0,
+     "texCoord": 1,
+     "extensions": {
+      "KHR_texture_transform": {
+       "offset": [
+        0.5,
+        0
+       ],
+       "rotation": 1.5707964,
+       "scale": [
+        2,
+        3
+       ],
+       "texCoord": 0
+      }
+     }
+    }
+   },
+   "normalTexture": {
+    "index": 1,
+    "scale": 0.5
+   },
+   "occlusionTexture": {
+    "index": 0,
+    "texCoord": 1,
+    "strength": 0.25
+   }
+  },
+  {
+   "name": "Plain"
+  }
+ ],
+ "textures": [
+  {
+   "name": "bricks",
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "extensions": {
+    "EXT_texture_webp": {
+     "source": 1
+    }
+   }
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9728,
+   "minFilter": 9987,
+   "wrapS": 33071,
+   "wrapT": 33648
+  }
+ ],
+ "images": [
+  {
+   "name": "bricks",
+   "bufferView": 0,
+   "mimeType": "image/png"
+  },
+  {
+   "name": "bumps",
+   "bufferView": 1,
+   "mimeType": "image/webp"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 74
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 76,
+   "byteLength": 12
+  }
+ ],
+ "accessors": [],
  "buffers": [
   {
-   "byteLength": 0,
-   "uri": "data:application/octet-stream;base64,"
+   "byteLength": 88,
+   "uri": "data:application/octet-stream;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGNocFD4D8IMMAYAQLQHfcG590wAAAAASUVORK5CYIIAAFJJRkYEAAAAV0VCUA=="
   }
  ]
 }

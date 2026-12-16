@@ -59,10 +59,19 @@ pub view struct Material {
         }
     }
 
-    /// The image of its colour; `none` for a material of one colour.
+    /// The image of its colour; `none` for a material of one colour. Its texture's image:
+    /// `base_color_texture` says how it is sampled and lies on the UV map.
     pub fn base_color_image(&self) -> Image? in self@asset {
-        let i = image_of(m_asset, &self.at().pbr_metallic_roughness.base_color_texture) or return none
+        let i = image_index(m_asset, &self.at().pbr_metallic_roughness.base_color_texture) or return none
         return Image(m_asset, i)
+    }
+
+    /// The texture of its colour; `none` for a material of one colour.
+    pub fn base_color_texture(&self) -> Texture? in self@asset {
+        if self.at().pbr_metallic_roughness.base_color_texture.texture == null {
+            return none
+        }
+        return Texture(m_asset, m_index, .BaseColor)
     }
 
     /// How metallic it is, from 0 to 1: 1 unless the file says.
@@ -78,20 +87,46 @@ pub view struct Material {
     /// The image of its metal in blue and its roughness in green, which `metallic` and
     /// `roughness` are multiplied by; `none` for a material without.
     pub fn metallic_roughness_image(&self) -> Image? in self@asset {
-        let i = image_of(m_asset, &self.at().pbr_metallic_roughness.metallic_roughness_texture) or return none
+        let i = image_index(m_asset, &self.at().pbr_metallic_roughness.metallic_roughness_texture) or return none
         return Image(m_asset, i)
+    }
+
+    /// The texture of its metal and roughness; `none` for a material without.
+    pub fn metallic_roughness_texture(&self) -> Texture? in self@asset {
+        if self.at().pbr_metallic_roughness.metallic_roughness_texture.texture == null {
+            return none
+        }
+        return Texture(m_asset, m_index, .MetallicRoughness)
     }
 
     /// Its normal map; `none` for a material without.
     pub fn normal_image(&self) -> Image? in self@asset {
-        let i = image_of(m_asset, &self.at().normal_texture) or return none
+        let i = image_index(m_asset, &self.at().normal_texture) or return none
         return Image(m_asset, i)
+    }
+
+    /// The texture of its normal map, whose `scale` its x and y are multiplied by; `none`
+    /// for a material without.
+    pub fn normal_texture(&self) -> Texture? in self@asset {
+        if self.at().normal_texture.texture == null {
+            return none
+        }
+        return Texture(m_asset, m_index, .Normal)
     }
 
     /// Its ambient occlusion, in red; `none` for a material without.
     pub fn occlusion_image(&self) -> Image? in self@asset {
-        let i = image_of(m_asset, &self.at().occlusion_texture) or return none
+        let i = image_index(m_asset, &self.at().occlusion_texture) or return none
         return Image(m_asset, i)
+    }
+
+    /// The texture of its ambient occlusion, whose `scale` is its strength; `none` for a
+    /// material without.
+    pub fn occlusion_texture(&self) -> Texture? in self@asset {
+        if self.at().occlusion_texture.texture == null {
+            return none
+        }
+        return Texture(m_asset, m_index, .Occlusion)
     }
 
     /// The light it gives off, linear RGB, its strength (`KHR_materials_emissive_strength`)
@@ -109,8 +144,16 @@ pub view struct Material {
     /// The image of the light it gives off, which `emissive` is multiplied by; `none` for a
     /// material without.
     pub fn emissive_image(&self) -> Image? in self@asset {
-        let i = image_of(m_asset, &self.at().emissive_texture) or return none
+        let i = image_index(m_asset, &self.at().emissive_texture) or return none
         return Image(m_asset, i)
+    }
+
+    /// The texture of the light it gives off; `none` for a material without.
+    pub fn emissive_texture(&self) -> Texture? in self@asset {
+        if self.at().emissive_texture.texture == null {
+            return none
+        }
+        return Texture(m_asset, m_index, .Emissive)
     }
 
     /// How its alpha is drawn.
@@ -287,17 +330,3 @@ impl Iterate for Images {
 
 /// No bytes.
 const NOTHING: &[]u8 = "" as &[]u8
-
-/// Which image a texture of a material's draws from.
-fn image_of(asset: &Asset, view: &native::cgltf_texture_view) -> usize? {
-    if view.texture == null {
-        return none
-    }
-    let image = unsafe {
-        view.texture[0].image
-    }
-    if image == null {
-        return none
-    }
-    return native::dzcgltf_image_index(asset.data(), image)
-}

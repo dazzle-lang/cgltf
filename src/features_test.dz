@@ -15,6 +15,57 @@ fn about(a: f32, b: f32) -> bool {
     return a - b < 0.0001 && b - a < 0.0001
 }
 
+fn about2(a: Vec2, b: Vec2) -> bool {
+    return about(a.x, b.x) && about(a.y, b.y)
+}
+
+#[test]
+fn a_texture_has_its_image_sampler_and_uv_map() {
+    each_feature(fn(a) {
+        let tiled = a.find_material("Tiled") or panic!("no material")
+        let color = tiled.base_color_texture() or panic!("no texture")
+        assert(color.name() == "bricks")
+        let image = color.image() or panic!("no image")
+        assert(image.name() == "bricks" && image.mime_type() == "image/png")
+        assert(color.webp_image() == none && color.basisu_image() == none)
+        assert(color.mag_filter() == Filter::Nearest)
+        assert(color.min_filter() == Filter::LinearMipmapLinear)
+        assert(color.wrap_u() == Wrap::ClampToEdge && color.wrap_v() == Wrap::MirroredRepeat)
+        // The transform's UV map, 0, overrides the texture's own, 1.
+        assert(color.texcoord() == 0 && color.scale() == 1.0)
+        let t = color.transform() or panic!("no transform")
+        assert(about2(t.offset, Vec2{ x: 0.5, y: 0.0 }) && about2(t.scale, Vec2{ x: 2.0, y: 3.0 }))
+        assert(about(t.rotation, 1.5707964))
+        // (1, 0) scaled to (2, 0), turned a quarter towards +v to (0, 2), moved to (0.5, 2).
+        assert(about2(t.apply(Vec2{ x: 1.0, y: 0.0 }), Vec2{ x: 0.5, y: 2.0 }))
+        // The same image as the shorthand.
+        let same = tiled.base_color_image() or panic!("no image")
+        assert(same.index() == image.index())
+    })
+}
+
+#[test]
+fn a_normal_map_may_be_a_webp_alone() {
+    each_feature(fn(a) {
+        let tiled = a.find_material("Tiled") or panic!("no material")
+        let normal = tiled.normal_texture() or panic!("no texture")
+        assert(normal.scale() == 0.5 && normal.transform() == none && normal.texcoord() == 0)
+        // No sampler: repeated, and filtered as the program likes.
+        assert(normal.wrap_u() == Wrap::Repeat && normal.mag_filter() == none)
+        let webp = normal.webp_image() or panic!("no webp")
+        assert(webp.name() == "bumps" && webp.mime_type() == "image/webp")
+        let image = normal.image() or panic!("no image")
+        assert(image.index() == webp.index())
+        let shorthand = tiled.normal_image() or panic!("no image")
+        assert(shorthand.index() == webp.index())
+        let occlusion = tiled.occlusion_texture() or panic!("no texture")
+        assert(occlusion.scale() == 0.25 && occlusion.texcoord() == 1)
+        assert(tiled.emissive_texture() == none && tiled.metallic_roughness_texture() == none)
+        let plain = a.find_material("Plain") or panic!("no material")
+        assert(plain.base_color_texture() == none && plain.base_color_image() == none)
+    })
+}
+
 #[test]
 fn a_perspective_camera_has_its_field_of_view() {
     each_feature(fn(a) {

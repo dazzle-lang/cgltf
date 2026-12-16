@@ -1,0 +1,251 @@
+/// How a texture is read between its pixels, and between its mipmaps.
+pub enum Filter {
+    /// The nearest pixel: pixel art.
+    Nearest
+    /// The four nearest, blended.
+    Linear
+    /// The nearest pixel of the nearest mipmap.
+    NearestMipmapNearest
+    /// The four nearest of the nearest mipmap.
+    LinearMipmapNearest
+    /// The nearest pixel of the two nearest mipmaps, blended.
+    NearestMipmapLinear
+    /// The four nearest of the two nearest mipmaps, blended: trilinear.
+    LinearMipmapLinear
+}
+
+/// What a texture is past its edges, along one of its axes.
+pub enum Wrap {
+    /// Itself again: a tiled floor.
+    Repeat
+    /// Its edge's pixels, stretched.
+    ClampToEdge
+    /// Itself again, mirrored each time.
+    MirroredRepeat
+}
+
+/// How a texture is placed on its UV map (`KHR_texture_transform`): scaled, then turned,
+/// then moved. Blender's Mapping node between the UV map and the image.
+pub struct TextureTransform {
+    /// How far it is moved, in UV units.
+    pub offset: Vec2 = Vec2{}
+    /// How far it is turned, in radians, counter-clockwise in UV space.
+    pub rotation: f32 = 0
+    /// How it is scaled: `[2, 2]` tiles it twice each way.
+    pub scale: Vec2 = Vec2{ x: 1, y: 1 }
+}
+
+impl TextureTransform {
+    /// The UV a vertex's `uv` reads the texture at: scaled, turned, then moved, as the
+    /// extension's GLSL does it, its rotation turning +u towards +v.
+    pub fn apply(&self, uv: Vec2) -> Vec2 {
+        let c = rotation.cos()
+        let s = rotation.sin()
+        let u = uv.x * scale.x
+        let v = uv.y * scale.y
+        return Vec2{ x: c * u - s * v + offset.x, y: s * u + c * v + offset.y }
+    }
+}
+
+/// A texture of a material: an image, how it is sampled, and how it lies on the mesh's
+/// UV map. A Blender Image Texture node that the exporter reads.
+pub view struct Texture {
+    m_asset: &Asset
+    /// Whose it is, by its index, and which of its textures.
+    m_material: usize
+    m_slot:     TextureSlot
+
+    tie @asset = m_asset
+
+    pub(module) Texture(asset: &Asset into @asset, material: usize, slot: TextureSlot) {
+        m_asset = asset
+        m_material = material
+        m_slot = slot
+    }
+
+    /// cgltf's view of it, in the material.
+    fn at(&self) -> &native::cgltf_texture_view in self@asset {
+        unsafe {
+            return switch m_slot {
+                case BaseColor {
+                    &m_asset.data().materials[m_material].pbr_metallic_roughness.base_color_texture
+                }
+                case MetallicRoughness {
+                    &m_asset.data().materials[m_material].pbr_metallic_roughness.metallic_roughness_texture
+                }
+                case Normal {
+                    &m_asset.data().materials[m_material].normal_texture
+                }
+                case Occlusion {
+                    &m_asset.data().materials[m_material].occlusion_texture
+                }
+                case Emissive {
+                    &m_asset.data().materials[m_material].emissive_texture
+                }
+            }
+        }
+    }
+
+    /// cgltf's texture, which a view in a material that has one is never without.
+    fn texture(&self) -> &native::cgltf_texture in self@asset {
+        unsafe {
+            return &self.at().texture[0]
+        }
+    }
+
+    /// Its name; empty if it has none, as Blender's have.
+    pub fn name(&self) -> &str in self@asset@* {
+        return m_asset.text(self.texture().name)
+    }
+
+    /// Its custom properties.
+    pub fn extras(&self) -> Extras in self@asset@* {
+        return m_asset.extras_of(&self.texture().extras)
+    }
+
+    /// The image it draws: its PNG or JPEG, else its WebP (`EXT_texture_webp`), else its
+    /// KTX2 (`KHR_texture_basisu`), which a file may give in its place. `Image::mime_type`
+    /// says which. `none` for a texture of no image, which the file need not give.
+    pub fn image(&self) -> Image? in self@asset {
+        let i = image_index(m_asset, self.at()) or return none
+        return Image(m_asset, i)
+    }
+
+    /// Its WebP (`EXT_texture_webp`), which Blender's exporter writes with its Images ›
+    /// WebP; `none` for a texture without.
+    pub fn webp_image(&self) -> Image? in self@asset {
+        let t = self.texture()
+        if t.has_webp == 0 || t.webp_image == null {
+            return none
+        }
+        return Image(m_asset, native::dzcgltf_image_index(m_asset.data(), t.webp_image))
+    }
+
+    /// Its KTX2 of Basis Universal (`KHR_texture_basisu`); `none` for a texture without.
+    pub fn basisu_image(&self) -> Image? in self@asset {
+        let t = self.texture()
+        if t.has_basisu == 0 || t.basisu_image == null {
+            return none
+        }
+        return Image(m_asset, native::dzcgltf_image_index(m_asset.data(), t.basisu_image))
+    }
+
+    /// Which of a primitive's UV maps it lies on, 0 the first: `Primitive::texcoords`'s
+    /// `set`. Its transform's, when that names one.
+    pub fn texcoord(&self) -> u32 {
+        let v = self.at()
+        if v.has_transform != 0 && v.transform.has_texcoord != 0 {
+            return v.transform.texcoord as u32
+        }
+        return v.texcoord as u32
+    }
+
+    /// How it is placed on its UV map; `none` for a texture placed as the map is, which is
+    /// one whose transform does nothing.
+    pub fn transform(&self) -> TextureTransform? {
+        let v = self.at()
+        if v.has_transform == 0 {
+            return none
+        }
+        let t = &v.transform
+        return TextureTransform{
+            offset: Vec2{ x: t.offset[0], y: t.offset[1] },
+            rotation: t.rotation,
+            scale: Vec2{ x: t.scale[0], y: t.scale[1] },
+        }
+    }
+
+    /// How much it counts: a normal map's scale, which its x and y are multiplied by, or an
+    /// occlusion map's strength. 1 unless the file says, and for every other texture.
+    pub fn scale(&self) -> f32 {
+        return self.at().scale
+    }
+
+    /// How it is read when drawn larger than it is; `none` where the file leaves it to the
+    /// program.
+    pub fn mag_filter(&self) -> Filter? {
+        let s = self.sampler() or return none
+        return filter_of(s.mag_filter)
+    }
+
+    /// How it is read when drawn smaller than it is; `none` where the file leaves it to the
+    /// program.
+    pub fn min_filter(&self) -> Filter? {
+        let s = self.sampler() or return none
+        return filter_of(s.min_filter)
+    }
+
+    /// What it is past its left and right edges, along u: `Repeat` unless the file says.
+    pub fn wrap_u(&self) -> Wrap {
+        let s = self.sampler() or return .Repeat
+        return wrap_of(s.wrap_s)
+    }
+
+    /// What it is past its top and bottom edges, along v: `Repeat` unless the file says.
+    pub fn wrap_v(&self) -> Wrap {
+        let s = self.sampler() or return .Repeat
+        return wrap_of(s.wrap_t)
+    }
+
+    /// cgltf's sampler; `none` for the default, which repeats and leaves filtering to the
+    /// program.
+    fn sampler(&self) -> (&native::cgltf_sampler)? in self@asset {
+        let s = self.texture().sampler
+        if s == null {
+            return none
+        }
+        return unsafe {
+            &s[0]
+        }
+    }
+}
+
+/// Which of a material's textures a `Texture` is.
+pub(module) enum TextureSlot {
+    BaseColor
+    MetallicRoughness
+    Normal
+    Occlusion
+    Emissive
+}
+
+/// The image a texture draws, by its index: its PNG or JPEG, else its WebP, else its KTX2.
+pub(module) fn image_index(asset: &Asset, view: &native::cgltf_texture_view) -> usize? {
+    if view.texture == null {
+        return none
+    }
+    let t = unsafe {
+        &view.texture[0]
+    }
+    let mut image = t.image
+    if image == null && t.has_webp != 0 {
+        image = t.webp_image
+    }
+    if image == null && t.has_basisu != 0 {
+        image = t.basisu_image
+    }
+    if image == null {
+        return none
+    }
+    return native::dzcgltf_image_index(asset.data(), image)
+}
+
+fn filter_of(f: native::cgltf_filter_type) -> Filter? {
+    return switch f {
+        case cgltf_filter_type_nearest { .Nearest }
+        case cgltf_filter_type_linear { .Linear }
+        case cgltf_filter_type_nearest_mipmap_nearest { .NearestMipmapNearest }
+        case cgltf_filter_type_linear_mipmap_nearest { .LinearMipmapNearest }
+        case cgltf_filter_type_nearest_mipmap_linear { .NearestMipmapLinear }
+        case cgltf_filter_type_linear_mipmap_linear { .LinearMipmapLinear }
+        default { none }
+    }
+}
+
+fn wrap_of(w: native::cgltf_wrap_mode) -> Wrap {
+    return switch w {
+        case cgltf_wrap_mode_clamp_to_edge { .ClampToEdge }
+        case cgltf_wrap_mode_mirrored_repeat { .MirroredRepeat }
+        default { .Repeat }
+    }
+}

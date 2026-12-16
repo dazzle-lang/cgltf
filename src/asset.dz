@@ -360,6 +360,10 @@ impl Asset {
                 settle_name(m.materials[i].name)
                 settle(m.materials[i].extras.data)
             }
+            for i in 0..m.textures_count {
+                settle_name(m.textures[i].name)
+                settle(m.textures[i].extras.data)
+            }
             for i in 0..m.cameras_count {
                 settle_name(m.cameras[i].name)
                 settle(m.cameras[i].extras.data)

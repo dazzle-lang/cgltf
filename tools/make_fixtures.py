@@ -165,6 +165,30 @@ features = {
          "orthographic": {"xmag": 8, "ymag": 6, "znear": 0.5, "zfar": 200}},
         {"name": "Endless", "type": "perspective", "perspective": {"yfov": 1, "znear": 0.01}},
     ],
+    # A tiled material: its colour moved, turned and scaled on the UV map, its normal map a
+    # WebP alone, as Blender's exporter writes one with Images › WebP, and a sampler.
+    "extensionsUsed": ["KHR_texture_transform", "EXT_texture_webp"],
+    "materials": [
+        {"name": "Tiled",
+         "pbrMetallicRoughness": {"baseColorTexture": {
+             "index": 0, "texCoord": 1, "extensions": {"KHR_texture_transform": {
+                 "offset": [0.5, 0], "rotation": 1.5707964, "scale": [2, 3], "texCoord": 0}}}},
+         "normalTexture": {"index": 1, "scale": 0.5},
+         "occlusionTexture": {"index": 0, "texCoord": 1, "strength": 0.25}},
+        {"name": "Plain"},
+    ],
+    "textures": [
+        {"name": "bricks", "source": 0, "sampler": 0},
+        {"extensions": {"EXT_texture_webp": {"source": 1}}},
+    ],
+    "samplers": [{"magFilter": 9728, "minFilter": 9987, "wrapS": 33071, "wrapT": 33648}],
+    "images": [
+        {"name": "bricks", "bufferView": fbuf.view(png(2, 2, (128, 64, 32, 255))),
+         "mimeType": "image/png"},
+        # Not decoded, so not a real WebP: its header, which says what it is.
+        {"name": "bumps", "bufferView": fbuf.view(b"RIFF\x04\x00\x00\x00WEBP"),
+         "mimeType": "image/webp"},
+    ],
 }
 
 
