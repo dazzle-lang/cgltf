@@ -22,8 +22,8 @@ pub enum Interpolation {
 
 /// An animation of the asset: a Blender action, as its exporter writes one for each, its
 /// channels each moving a node's translation, rotation, scale or shape key weights over
-/// time. `pose` is every node as it places them at a time, and `apply` places them in a pose
-/// of other animations', to play two at once.
+/// time. `apply` places what it moves at a time in a pose, `Asset::rest_pose`, and another
+/// animation's in the same pose plays both at once.
 pub view struct Animation {
     m_asset: &Asset
     m_index: usize
@@ -61,7 +61,7 @@ pub view struct Animation {
     }
 
     /// How many channels it has.
-    pub fn channel_count(&self) -> usize {
+    pub(module) fn channel_count(&self) -> usize {
         return self.at().channels_count
     }
 
@@ -107,19 +107,17 @@ pub view struct Animation {
         return last
     }
 
-    /// Every node as it places them `time` seconds in, the rest as the file places them:
-    /// `skin.joint_matrices_in(&pose, &node)` for a skinned mesh, `pose.weights(i)` for one
-    /// of shape keys. Before its first key each channel holds its first value, and after
-    /// its last its last.
-    pub fn pose(&self, time: f32) -> Pose {
-        let mut pose = m_asset.rest_pose()
-        self.apply(&mut pose, time)
-        return pose
-    }
-
-    /// What it moves `time` seconds in, placed in `pose`, over what was there: to play it
-    /// with another animation, a Blender object's action with its shape keys', each moving
-    /// what the other does not.
+    /// What it moves `time` seconds in, placed in `pose`, over what was there, the rest left
+    /// as it is: in `Asset::rest_pose`, every node as it places them then, and in a pose of
+    /// another animation's, to play both, a Blender object's action with its shape keys',
+    /// each moving what the other does not. `skin.joint_matrices(&pose, &node)` is then a
+    /// skinned mesh's, and `pose.weights(i)` one of shape keys'. Before its first key each
+    /// channel holds its first value, and after its last its last.
+    ///
+    /// ```dz
+    /// let mut pose = asset.rest_pose()
+    /// walk.apply(&mut pose, time)
+    /// ```
     pub fn apply(&self, pose: &mut Pose, time: f32) kills pose@weights@items, pose@weights[*] {
         for c in self.channels() {
             let node = c.node() or continue
@@ -224,7 +222,7 @@ pub view struct Channel {
         if rows > 0 {
             width = all.len() / rows
         }
-        return Floats{ values: all, width: width }
+        return Floats{ m_values: all, m_width: width }
     }
 
     /// Its value `time` seconds in, as `values` holds one: three floats for a translation
@@ -359,8 +357,8 @@ pub struct Pose {
         return m_scales[node]
     }
 
-    /// The `node`th node's mesh's shape key weights, one for each target, as
-    /// `Primitive::morphed_positions` takes them; empty for a node of no mesh.
+    /// The `node`th node's mesh's shape key weights, one for each target, as `Morph::blend`
+    /// takes them; empty for a node of no mesh.
     pub fn weights(&self, node: usize) -> &[]f32 in self@* {
         return m_weights[node][..]
     }
@@ -463,7 +461,7 @@ pub(module) fn sample_keys(
 ) -> List<f32> {
     let mut out = List<f32>()
     let n = times.len()
-    let width = values.width
+    let width = values.m_width
     let cubic = interpolation == .CubicSpline
     // Where a key's value starts: past its tangent in, for a cubic spline.
     let mut stride = width
@@ -472,10 +470,10 @@ pub(module) fn sample_keys(
         stride = width * 3
         skip = width
     }
-    if n == 0 || width == 0 || values.values.len() < n * stride {
+    if n == 0 || width == 0 || values.m_values.len() < n * stride {
         return out
     }
-    let vs = values.values[..]
+    let vs = values.m_values[..]
     // The key `time` is at or after, the last before it.
     let mut k: usize = 0
     if time <= times[0] {

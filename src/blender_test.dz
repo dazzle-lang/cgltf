@@ -32,7 +32,7 @@ fn named(a: &Asset, name: &str) -> Node in a@* {
 fn blenders_level_is_its_objects() {
     levels(fn(a, _glb) {
         assert(a.generator().starts_with("Khronos glTF Blender I/O"))
-        assert(a.node_count() == 9 && a.mesh_count() == 5 && a.material_count() == 5)
+        assert(a.nodes().len() == 9 && a.meshes().len() == 5 && a.materials().len() == 5)
         let scene = a.default_scene() or panic!("no scene")
         assert(scene.name() == "Level" && scene.extras().number("gravity") == -9.8)
         // The sword is the player's child, so not at the top.
@@ -99,7 +99,7 @@ fn blenders_z_up_is_gltfs_y_up() {
         assert(sword.extras().has("socket"))
         let ground = named(a, "Ground")
         assert(close3(ground.scale(), Vec3{ x: 10.0, y: 1.0, z: 10.0 }))
-        let size = (ground.mesh() or panic!("no mesh")).bounds().size()
+        let size = ((ground.mesh() or panic!("no mesh")).bounds() or panic!("no bounds")).size()
         assert(close3(size, Vec3{ x: 2.0, y: 0.0, z: 2.0 }))
         let door = named(a, "Tür")
         assert(close3(door.world_position(), Vec3{ x: 0.0, y: 1.0, z: 6.0 }))
@@ -133,7 +133,7 @@ fn linked_duplicates_draw_one_mesh() {
 fn a_mesh_of_two_materials_is_two_primitives() {
     levels(fn(a, glb) {
         let crate = named(a, "Crate").mesh() or panic!("no mesh")
-        assert(crate.primitive_count() == 2)
+        assert(crate.primitives().len() == 2)
         let mut names = List<String>()
         for p in crate.primitives() {
             let m = p.material() or panic!("no material")
@@ -141,15 +141,17 @@ fn a_mesh_of_two_materials_is_two_primitives() {
         }
         assert(names[0].as_str() == "Wood" && names[1].as_str() == "Metal")
         let wood = crate.primitive(0).material() or panic!("no material")
-        let image = wood.base_color_image() or panic!("no image")
+        let image = (wood.texture(.BaseColor) or panic!("no texture")).image() or panic!("no image")
         assert(image.name() == "planks" && image.mime_type() == "image/png")
         if glb {
             // The `.glb` holds the PNG.
-            assert(image.bytes().len > 8 && image.bytes()[1] == 80 && image.path() == none)
+            let bytes = image.bytes() or panic!("no bytes")
+            assert(bytes.len > 8 && bytes[1] == 80 && image.path() == none && image.uri() == none)
         } else {
             // The `.gltf` names it, beside itself.
             let path = image.path() or panic!("no path")
-            assert(image.uri() == "planks.png" && image.bytes().len == 0)
+            let uri = image.uri() or panic!("no uri")
+            assert(uri == "planks.png" && image.bytes() == none)
             assert(path.as_str() == "tests/blender/planks.png")
         }
     })

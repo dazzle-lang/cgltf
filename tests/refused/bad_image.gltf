@@ -1,0 +1,11 @@
+{
+ "asset": {
+  "version": "2.0"
+ },
+ "images": [
+  {
+   "name": "planks",
+   "uri": "data:image/png;base64,*not*"
+  }
+ ]
+}

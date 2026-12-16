@@ -25,25 +25,38 @@ pub enum Wrap {
 }
 
 /// How a texture is placed on its UV map (`KHR_texture_transform`): scaled, then turned,
-/// then moved. Blender's Mapping node between the UV map and the image.
+/// then moved. Blender's Mapping node between the UV map and the image. Read from the
+/// texture and copied, read by methods alone, as the texture is.
 pub struct TextureTransform {
-    /// How far it is moved, in UV units.
-    pub offset: Vec2 = Vec2{}
-    /// How far it is turned, in radians, counter-clockwise in UV space.
-    pub rotation: f32 = 0
-    /// How it is scaled: `[2, 2]` tiles it twice each way.
-    pub scale: Vec2 = Vec2{ x: 1, y: 1 }
+    pub(module) m_offset:   Vec2
+    pub(module) m_rotation: f32
+    pub(module) m_scale:    Vec2
 }
 
 impl TextureTransform {
+    /// How far it is moved, in UV units.
+    pub fn offset(&self) -> Vec2 {
+        return m_offset
+    }
+
+    /// How far it is turned, in radians, counter-clockwise in UV space.
+    pub fn rotation(&self) -> f32 {
+        return m_rotation
+    }
+
+    /// How it is scaled: `[2, 2]` tiles it twice each way.
+    pub fn scale(&self) -> Vec2 {
+        return m_scale
+    }
+
     /// The UV a vertex's `uv` reads the texture at: scaled, turned, then moved, as the
     /// extension's GLSL does it, its rotation turning +u towards +v.
     pub fn apply(&self, uv: Vec2) -> Vec2 {
-        let c = rotation.cos()
-        let s = rotation.sin()
-        let u = uv.x * scale.x
-        let v = uv.y * scale.y
-        return Vec2{ x: c * u - s * v + offset.x, y: s * u + c * v + offset.y }
+        let c = m_rotation.cos()
+        let s = m_rotation.sin()
+        let u = uv.x * m_scale.x
+        let v = uv.y * m_scale.y
+        return Vec2{ x: c * u - s * v + m_offset.x, y: s * u + c * v + m_offset.y }
     }
 }
 
@@ -121,12 +134,14 @@ pub view struct Texture {
 
     /// Which of a primitive's UV maps it lies on, 0 the first: `Primitive::texcoords`'s
     /// `set`. Its transform's, when that names one.
-    pub fn texcoord(&self) -> u32 {
+    pub fn texcoord(&self) -> usize {
         let v = self.at()
+        // cgltf's are `int`s: a negative one, which glTF does not allow, is a set past any a
+        // primitive has, whose `texcoords` are none.
         if v.has_transform != 0 && v.transform.has_texcoord != 0 {
-            return v.transform.texcoord as u32
+            return v.transform.texcoord as usize
         }
-        return v.texcoord as u32
+        return v.texcoord as usize
     }
 
     /// How it is placed on its UV map; `none` for a texture placed as the map is, which is
@@ -138,9 +153,9 @@ pub view struct Texture {
         }
         let t = &v.transform
         return TextureTransform{
-            offset: Vec2{ x: t.offset[0], y: t.offset[1] },
-            rotation: t.rotation,
-            scale: Vec2{ x: t.scale[0], y: t.scale[1] },
+            m_offset: Vec2{ x: t.offset[0], y: t.offset[1] },
+            m_rotation: t.rotation,
+            m_scale: Vec2{ x: t.scale[0], y: t.scale[1] },
         }
     }
 

@@ -14,8 +14,8 @@
 /// }
 /// ```
 ///
-/// It holds nothing of the asset, so it may outlive it. `Primitive::morphed_positions`
-/// gives the same shape, read from the file again on each call.
+/// It holds nothing of the asset, so it may outlive it. A shape wanted once, a mesh baked
+/// at its file's weights, is one `blend` of them.
 pub struct Morph {
     m_base_positions: List<Vec3>
     m_base_normals:   List<Vec3>

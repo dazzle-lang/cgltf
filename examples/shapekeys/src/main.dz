@@ -157,7 +157,10 @@ fn main() {
     let mut open: f32 = 0.0
     let mut chosen: usize = 0
     let center = node.world_position()
-    let size = mesh.bounds().size().length()
+    let size = (mesh.bounds() or {
+        eprintln!("{}'s mesh has no vertices", name)
+        return
+    }).size().length()
     let mut camera = rl::Camera3D{
         position: rl::Vector3::from_vec3(center + Vec3{ x: 0.4, y: 0.3, z: 1.6 } * size),
         target: rl::Vector3::from_vec3(center),

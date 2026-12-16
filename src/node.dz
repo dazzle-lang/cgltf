@@ -48,7 +48,7 @@ pub view struct Node {
     }
 
     /// How many children it has.
-    pub fn child_count(&self) -> usize {
+    pub(module) fn child_count(&self) -> usize {
         return self.at().children_count
     }
 
@@ -279,7 +279,7 @@ pub view struct Node {
             return none
         }
         let (values, width) = unpacked(acc)
-        return Floats{ values: values, width: width }
+        return Floats{ m_values: values, m_width: width }
     }
 
     /// cgltf's accessor of the instance attribute named `name`; null for none.

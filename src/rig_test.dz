@@ -42,16 +42,18 @@ fn blenders_shape_keys_are_morph_targets_by_name() {
     // A whole smile is the top a unit up; a whole blink is the head half as wide.
     let mut smiling = List<f32>()
     smiling.push(1.0)
-    let top = p.morphed_positions(smiling[..])
+    let mut top = p.morph()
+    assert(top.blend(smiling[..]))
     let mut blinking = List<f32>()
     blinking.push(0.0)
     blinking.push(1.0)
-    let narrow = p.morphed_positions(blinking[..])
+    let mut narrow = p.morph()
+    assert(narrow.blend(blinking[..]))
     for i in 0..base.len() {
         if base[i].y > 0.0 {
-            assert(near_rig(top[i].y, 1.0))
+            assert(near_rig(top.positions()[i].y, 1.0))
         }
-        assert(near_rig(narrow[i].x, base[i].x * 0.5))
+        assert(near_rig(narrow.positions()[i].x, base[i].x * 0.5))
     }
 }
 
@@ -77,7 +79,7 @@ fn blenders_armature_is_a_skin_of_its_bones() {
     assert(a.skin_count() == 1 && a.skins().len() == 1)
     let body = a.find_node("Body") or panic!("no body")
     let skin = body.skin() or panic!("no skin")
-    assert(skin.name() == "Rig" && skin.joint_count() == 2 && skin.skeleton() == none)
+    assert(skin.name() == "Rig" && skin.joints().len() == 2 && skin.skeleton() == none)
     assert(skin.joint(0).name() == "Root" && skin.joint(1).name() == "Arm")
     assert(skin.find_joint("Arm") == 1 && skin.find_joint("Leg") == none)
     let arm = a.find_skin("Rig") or panic!("no skin")
@@ -136,7 +138,7 @@ fn a_skinned_mesh_is_posed_by_its_joints() {
     let p = (body.mesh() or panic!("no mesh")).primitive(0)
     let positions = p.positions()
     // At rest each joint's matrix is the identity, and the mesh is as it is.
-    let rest = skin.joint_matrices(&body)
+    let rest = skin.joint_matrices(&a.rest_pose(), &body)
     assert(rest.len() == 2 && near_identity(rest[0]) && near_identity(rest[1]))
     let same = p.skinned_positions(rest[..])
     for i in 0..positions.len() {
@@ -195,7 +197,8 @@ fn blenders_actions_are_animations() {
     let c = smiling.channel(0)
     assert(smiling.channel_count() == 1 && c.path() == .Weights)
     assert((c.node() or panic!("no node")).index() == head.index())
-    let halfway = smiling.pose(13.0 / 24.0)
+    let mut halfway = a.rest_pose()
+    smiling.apply(&mut halfway, 13.0 / 24.0)
     let mid = halfway.weights(head.index())
     assert(mid.len() == 3 && near_rig(mid[0], 0.5) && near_rig(mid[1], 0.0))
 }
@@ -209,13 +212,16 @@ fn an_action_poses_a_skinned_mesh() {
     let positions = p.positions()
     let wave = a.find_animation("Wave") or panic!("no wave")
     // On the first frame, as it rests.
-    let first = p.skinned_positions(skin.joint_matrices_in(&wave.pose(wave.start()), &body)[..])
+    let mut start = a.rest_pose()
+    wave.apply(&mut start, wave.start())
+    let first = p.skinned_positions(skin.joint_matrices(&start, &body)[..])
     for i in 0..positions.len() {
         assert(near_rig3(first[i], positions[i]))
     }
     // On the last, the arm a quarter turned: Blender's up towards its -y, glTF's +z.
-    let mut pose = wave.pose(wave.end())
-    let last = p.skinned_positions(skin.joint_matrices_in(&pose, &body)[..])
+    let mut pose = a.rest_pose()
+    wave.apply(&mut pose, wave.end())
+    let last = p.skinned_positions(skin.joint_matrices(&pose, &body)[..])
     for i in 0..positions.len() {
         let v = positions[i]
         if near_rig(v.y, 2.0) {
@@ -249,7 +255,7 @@ fn blenders_mouth_opens_with_its_shape_keys_read_once() {
     for amount in [1.0, 0.25, 0.0, 0.6] {
         weights[open] = amount as f32
         assert(mouth.blend(weights[..]))
-        let expected = p.morphed_positions(weights[..])
+        let (expected, _) = by_hand(&p, weights[..])
         for i in 0..base.len() {
             assert(near_rig3(mouth.positions()[i], expected[i]))
             // Blender's -z a third of a unit, glTF's -y: the bottom half dropped.

@@ -18,12 +18,19 @@ pub enum GltfError : u32 {
     Legacy
     /// Memory ran out.
     OutOfMemory
+    /// The file is glTF 2.0, and needs what this module cannot read: meshes compressed with
+    /// Draco (`KHR_draco_mesh_compression`) or meshopt (`EXT_meshopt_compression`), which
+    /// cgltf does not decode.
+    Unsupported
 }
 
 /// A glTF 2.0 file, `.gltf` or `.glb`, read whole and checked, freed when it goes out of
 /// scope (`cgltf_free`). What it holds, its scenes, nodes, meshes, materials, lights and
 /// images, are views of it, numbered as the file numbers them, so a node's `index` is the
 /// same on each load of the same file.
+///
+/// Of each kind, `meshes()` steps through them all and its `len` is how many there are,
+/// `mesh(i)` is one by its index, and `find_mesh` the first of a name.
 ///
 /// ```dz
 /// let level = gltf::Asset::load("level.glb") or { e -> panic!("{}", e.message) }
@@ -43,8 +50,13 @@ pub struct Asset {
 
 impl Asset {
     /// Read a `.gltf` or a `.glb`: a `.gltf`'s buffers too, from the files it names beside it
-    /// or the `data:` URIs it holds. Images are not read: `Image::uri` names a file, and
-    /// `Image::bytes` are those a `.glb` holds.
+    /// or the `data:` URIs it holds. An image in a file of its own is not read: `Image::path`
+    /// names it, and `Image::bytes` are those the asset holds.
+    ///
+    /// It fails, its error naming the file and what in it, for a file that is not there or
+    /// not glTF 2.0, a buffer it has no bytes for, an image it neither holds nor names a file
+    /// of, and meshes compressed as cgltf cannot read (`GltfError::Unsupported`): nothing in
+    /// it is read as zeros or as empty in their place.
     pub fn load(path: &str) !-> Asset {
         let c_path = String(path)
         let options = native::cgltf_options{}
@@ -64,7 +76,8 @@ impl Asset {
             return error(code_of(valid) as u32, "{} is not valid glTF: {}", path, why(valid))
         }
         asset.settle_text()
-        asset.read_inline_images()
+        asset.check_readable(path) or return
+        asset.read_images(path) or return
         return asset
     }
 
@@ -120,7 +133,7 @@ impl Asset {
     }
 
     /// How many scenes the file holds.
-    pub fn scene_count(&self) -> usize {
+    pub(module) fn scene_count(&self) -> usize {
         return self.d().scenes_count
     }
 
@@ -147,20 +160,18 @@ impl Asset {
         return none
     }
 
-    /// The scene the file says to show, else its first: `none` in a file of no scene, which
-    /// is a library of meshes and materials.
+    /// The scene the file says to show, as Blender's exporter writes it: `none` for a file
+    /// that names none, which glTF leaves to the program, `asset.scene(0)` or another, and
+    /// for a file of no scene, a library of meshes and materials.
     pub fn default_scene(&self) -> Scene? in self {
-        if self.d().scene != null {
-            return Scene(&self, native::dzcgltf_scene_index(m, self.d().scene))
+        if self.d().scene == null {
+            return none
         }
-        if self.d().scenes_count > 0 {
-            return Scene(&self, 0)
-        }
-        return none
+        return Scene(&self, native::dzcgltf_scene_index(m, self.d().scene))
     }
 
     /// How many nodes the file holds, in every scene and in none.
-    pub fn node_count(&self) -> usize {
+    pub(module) fn node_count(&self) -> usize {
         return self.d().nodes_count
     }
 
@@ -187,7 +198,7 @@ impl Asset {
     }
 
     /// How many meshes the file holds. Several nodes may draw one mesh.
-    pub fn mesh_count(&self) -> usize {
+    pub(module) fn mesh_count(&self) -> usize {
         return self.d().meshes_count
     }
 
@@ -213,7 +224,7 @@ impl Asset {
     }
 
     /// How many materials the file holds.
-    pub fn material_count(&self) -> usize {
+    pub(module) fn material_count(&self) -> usize {
         return self.d().materials_count
     }
 
@@ -239,7 +250,7 @@ impl Asset {
     }
 
     /// How many lights the file holds (`KHR_lights_punctual`).
-    pub fn light_count(&self) -> usize {
+    pub(module) fn light_count(&self) -> usize {
         return self.d().lights_count
     }
 
@@ -265,7 +276,7 @@ impl Asset {
     }
 
     /// How many cameras the file holds.
-    pub fn camera_count(&self) -> usize {
+    pub(module) fn camera_count(&self) -> usize {
         return self.d().cameras_count
     }
 
@@ -292,7 +303,7 @@ impl Asset {
     }
 
     /// How many animations the file holds.
-    pub fn animation_count(&self) -> usize {
+    pub(module) fn animation_count(&self) -> usize {
         return self.d().animations_count
     }
 
@@ -348,7 +359,7 @@ impl Asset {
     }
 
     /// How many skins the file holds.
-    pub fn skin_count(&self) -> usize {
+    pub(module) fn skin_count(&self) -> usize {
         return self.d().skins_count
     }
 
@@ -400,7 +411,7 @@ impl Asset {
     }
 
     /// How many images the file holds or names.
-    pub fn image_count(&self) -> usize {
+    pub(module) fn image_count(&self) -> usize {
         return self.d().images_count
     }
 
@@ -464,24 +475,55 @@ impl Asset {
         return m_inline[index][..]
     }
 
-    /// Each image a `data:` URI holds, decoded: its base64 after the comma.
-    fn read_inline_images(&mut self) kills self.m_inline@items {
+    /// Each image a `data:` URI holds, decoded: its base64 after the comma. An image whose
+    /// `data:` URI is no base64, or that names neither bytes in a buffer nor a file, fails
+    /// the load, so `Image::bytes` and `Image::path` never give nothing for an image.
+    fn read_images(&mut self, path: &str) !-> void kills self.m_inline@items {
         for i in 0..self.d().images_count {
             let mut bytes = List<u8>()
-            let uri = self.text(unsafe {
-                m.images[i].uri
-            })
-            if uri.starts_with("data:") {
+            let image = unsafe {
+                &m.images[i]
+            }
+            let uri = self.text(image.uri)
+            if image.buffer_view == null && uri.starts_with("data:") {
                 let raw = uri as &[]u8
                 let mut comma: usize = 0
                 while comma < raw.len && raw[comma] != 44 {
                     comma += 1
                 }
-                if comma < raw.len && !decode_base64(raw, comma + 1, &mut bytes) {
-                    bytes.clear()
+                if comma >= raw.len || !decode_base64(raw, comma + 1, &mut bytes) {
+                    let what = described("image", i, self.text(image.name))
+                    return error(GltfError::InvalidGltf as u32, "cannot read {}: its {} is a data: URI that is not base64", path, what)
                 }
+            } else if image.buffer_view == null && uri == "" {
+                let what = described("image", i, self.text(image.name))
+                return error(GltfError::InvalidGltf as u32, "cannot read {}: its {} names neither a buffer view nor a file", path, what)
             }
             m_inline.push(bytes)
+        }
+    }
+
+    /// What cgltf reads and leaves as it is, refused: a buffer it has no bytes for, which a
+    /// `.gltf`'s buffer of no `uri` is, and meshes compressed as cgltf does not decode, whose
+    /// every vertex would read as 0.
+    fn check_readable(&self, path: &str) !-> void {
+        let d = self.d()
+        for i in 0..d.extensions_required_count {
+            let name = self.text(unsafe {
+                d.extensions_required[i]
+            })
+            if name == "KHR_draco_mesh_compression" || name == "EXT_meshopt_compression" {
+                return error(GltfError::Unsupported as u32, "cannot read {}: its meshes are compressed ({}), which cgltf does not decode", path, name)
+            }
+        }
+        for i in 0..d.buffers_count {
+            let buffer = unsafe {
+                &d.buffers[i]
+            }
+            if buffer.data == null {
+                let what = described("buffer", i, self.text(buffer.name))
+                return error(GltfError::InvalidGltf as u32, "cannot read {}: its {} has no bytes: no file, no data: URI, and no .glb chunk", path, what)
+            }
         }
     }
 
@@ -584,6 +626,9 @@ impl Asset {
                 settle_name(m.cameras[i].name)
                 settle(m.cameras[i].extras.data)
             }
+            for i in 0..m.buffers_count {
+                settle_name(m.buffers[i].name)
+            }
             for i in 0..m.lights_count {
                 settle_name(m.lights[i].name)
                 settle(m.lights[i].extras.data)
@@ -621,6 +666,15 @@ fn folder_of(path: &str) -> String {
         i -= 1
     }
     return String("")
+}
+
+/// The `index`th of a kind, for an error: `image 2 ("planks")`, or `image 2` for one of no
+/// name.
+fn described(kind: &str, index: usize, name: &str) -> String {
+    if name == "" {
+        return format!("{} {}", kind, index)
+    }
+    return format!("{} {} (\"{}\")", kind, index, name)
 }
 
 /// cgltf's result, as a `GltfError`.

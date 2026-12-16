@@ -1,0 +1,11 @@
+{
+ "asset": {
+  "version": "2.0"
+ },
+ "images": [
+  {
+   "name": "ghost",
+   "mimeType": "image/png"
+  }
+ ]
+}

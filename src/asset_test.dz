@@ -31,8 +31,8 @@ fn near3(a: Vec3, b: Vec3) -> bool {
 fn an_asset_says_what_it_holds() {
     each(fn(a) {
         assert(a.generator() == "dazzle-lang/cgltf tests")
-        assert(a.scene_count() == 1 && a.node_count() == 4 && a.mesh_count() == 2)
-        assert(a.material_count() == 2 && a.light_count() == 1 && a.image_count() == 1)
+        assert(a.scenes().len() == 1 && a.nodes().len() == 4 && a.meshes().len() == 2)
+        assert(a.materials().len() == 2 && a.lights().len() == 1 && a.images().len() == 1)
     })
 }
 
@@ -44,6 +44,86 @@ fn a_missing_file_is_not_found() {
 #[test]
 fn a_file_that_does_not_parse_is_an_error() {
     assert(failure("tests/broken.gltf") == GltfError::InvalidJson as u32)
+}
+
+/// The error loading `path` gives, which must fail.
+fn refusal(path: &str) -> Error {
+    let _ = Asset::load(path) or { e ->
+        return e
+    }
+    panic!("{} loads", path)
+}
+
+#[test]
+fn compressed_meshes_are_refused_not_read_as_zeros() {
+    let e = refusal("tests/refused/draco.gltf")
+    assert(e.code == GltfError::Unsupported as u32)
+    assert(e.message.as_str().contains("KHR_draco_mesh_compression"))
+}
+
+#[test]
+fn a_buffer_of_no_bytes_is_refused() {
+    let e = refusal("tests/refused/no_bytes.gltf")
+    assert(e.code == GltfError::InvalidGltf as u32)
+    assert(e.message.as_str().contains("buffer 0 (\"level\")"))
+}
+
+#[test]
+fn an_image_of_no_bytes_is_refused() {
+    // Its `data:` URI is no base64.
+    let bad = refusal("tests/refused/bad_image.gltf")
+    assert(bad.code == GltfError::InvalidGltf as u32)
+    assert(bad.message.as_str().contains("image 0 (\"planks\")"))
+    // It names neither a buffer view nor a file.
+    let ghost = refusal("tests/refused/no_image.gltf")
+    assert(ghost.code == GltfError::InvalidGltf as u32)
+    assert(ghost.message.as_str().contains("image 0 (\"ghost\")"))
+}
+
+/// Each of `tests/odd.gltf` and `tests/odd.glb`: what a file may hold that Blender does not
+/// write.
+fn each_odd(check: view fn(&Asset)) {
+    for path in ["tests/odd.gltf", "tests/odd.glb"] {
+        let asset = Asset::load(path) or { e ->
+            panic!("{}", e.message)
+        }
+        check(&asset)
+    }
+}
+
+#[test]
+fn a_file_may_name_no_scene_to_show() {
+    each_odd(fn(a) {
+        // glTF leaves the choice to the program, and the first is not chosen for it.
+        assert(a.default_scene() == none && a.scenes().len() == 2)
+        assert(a.scene(0).name() == "First" && a.find_scene("Second") != none)
+    })
+}
+
+#[test]
+fn a_primitive_of_no_positions_has_no_box() {
+    each_odd(fn(a) {
+        let heat = a.find_mesh("Heat") or panic!("no mesh")
+        let p = heat.primitive(0)
+        assert(p.bounds() == none && heat.bounds() == none && p.vertex_count() == 0)
+        assert((p.attribute("_HEAT") or panic!("no heat")).count() == 4)
+        let square = a.find_mesh("Square") or panic!("no mesh")
+        let b = square.bounds() or panic!("no bounds")
+        assert(near3(b.max, Vec3{ x: 1.0, y: 1.0, z: 0.0 }))
+    })
+}
+
+#[test]
+fn sparse_indices_are_read_as_they_are_written() {
+    each_odd(fn(a) {
+        let square = a.find_mesh("Square") or panic!("no mesh")
+        let indices = square.primitive(0).indices()
+        let want: [6]u32 = [0, 2, 1, 0, 3, 2]
+        assert(indices.len() == 6 && square.primitive(0).index_count() == 6)
+        for i in 0..6 {
+            assert(indices[i] == want[i])
+        }
+    })
 }
 
 #[test]
@@ -80,7 +160,7 @@ fn a_node_is_found_by_its_name() {
 fn a_child_knows_its_parent() {
     each(fn(a) {
         let player = a.find_node("Player") or panic!("no player")
-        assert(player.child_count() == 1 && player.parent() == none)
+        assert(player.children().len() == 1 && player.parent() == none)
         for child in player.children() {
             assert(child.name() == "Sword")
             let parent = child.parent() or panic!("no parent")
@@ -129,7 +209,7 @@ fn a_node_draws_a_mesh_or_is_a_light() {
 fn a_primitives_arrays_are_its_vertices() {
     each(fn(a) {
         let mesh = a.mesh(0)
-        assert(mesh.primitive_count() == 1)
+        assert(mesh.primitives().len() == 1)
         let p = mesh.primitive(0)
         assert(p.topology() == Topology::Triangles && p.vertex_count() == 3)
         let positions = p.positions()
@@ -158,10 +238,10 @@ fn a_colour_attribute_and_indices_of_a_quad() {
 #[test]
 fn a_mesh_has_a_box_around_it() {
     each(fn(a) {
-        let b = a.mesh(0).bounds()
+        let b = a.mesh(0).bounds() or panic!("no bounds")
         assert(near3(b.min, Vec3{}) && near3(b.max, Vec3{ x: 1.0, y: 2.0, z: 0.0 }))
         assert(near3(b.center(), Vec3{ x: 0.5, y: 1.0, z: 0.0 }))
-        let quad = a.mesh(1).bounds()
+        let quad = a.mesh(1).bounds() or panic!("no bounds")
         assert(near3(quad.size(), Vec3{ x: 2.0, y: 0.0, z: 2.0 }))
         let mut count: usize = 0
         for p in a.mesh(1).primitives() {
@@ -179,17 +259,18 @@ fn a_material_has_its_colours_and_its_image() {
         assert(red.name() == "Red" && red.base_color() == Vec4{ x: 1.0, y: 0.0, z: 0.0, w: 1.0 })
         assert(red.metallic() == 0.25 && red.roughness() == 0.75)
         assert(red.alpha_mode() == AlphaMode::Opaque && red.alpha_cutoff() == 0.5)
-        assert(!red.double_sided() && !red.unlit() && red.normal_image() == none)
-        let image = red.base_color_image() or panic!("no image")
+        assert(!red.double_sided() && !red.unlit() && red.texture(.Normal) == none)
+        let color = red.texture(.BaseColor) or panic!("no texture")
+        let image = color.image() or panic!("no image")
         assert(image.name() == "red" && image.mime_type() == "image/png")
-        assert(image.uri() == "" && image.path() == none)
-        let bytes = image.bytes()
+        assert(image.uri() == none && image.path() == none)
+        let bytes = image.bytes() or panic!("no bytes")
         // A PNG's signature.
         assert(bytes.len > 8 && bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78)
         let ground = a.material(1)
         assert(ground.name() == "Ground" && ground.double_sided())
         assert(near3(ground.emissive(), Vec3{ x: 0.0, y: 0.5, z: 0.0 }))
-        assert(ground.metallic() == 1.0 && ground.base_color_image() == none)
+        assert(ground.metallic() == 1.0 && ground.texture(.BaseColor) == none)
     })
 }
 

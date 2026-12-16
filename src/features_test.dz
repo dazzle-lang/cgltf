@@ -23,7 +23,7 @@ fn about2(a: Vec2, b: Vec2) -> bool {
 fn a_texture_has_its_image_sampler_and_uv_map() {
     each_feature(fn(a) {
         let tiled = a.find_material("Tiled") or panic!("no material")
-        let color = tiled.base_color_texture() or panic!("no texture")
+        let color = tiled.texture(.BaseColor) or panic!("no texture")
         assert(color.name() == "bricks")
         let image = color.image() or panic!("no image")
         assert(image.name() == "bricks" && image.mime_type() == "image/png")
@@ -34,13 +34,10 @@ fn a_texture_has_its_image_sampler_and_uv_map() {
         // The transform's UV map, 0, overrides the texture's own, 1.
         assert(color.texcoord() == 0 && color.scale() == 1.0)
         let t = color.transform() or panic!("no transform")
-        assert(about2(t.offset, Vec2{ x: 0.5, y: 0.0 }) && about2(t.scale, Vec2{ x: 2.0, y: 3.0 }))
-        assert(about(t.rotation, 1.5707964))
+        assert(about2(t.offset(), Vec2{ x: 0.5, y: 0.0 }) && about2(t.scale(), Vec2{ x: 2.0, y: 3.0 }))
+        assert(about(t.rotation(), 1.5707964))
         // (1, 0) scaled to (2, 0), turned a quarter towards +v to (0, 2), moved to (0.5, 2).
         assert(about2(t.apply(Vec2{ x: 1.0, y: 0.0 }), Vec2{ x: 0.5, y: 2.0 }))
-        // The same image as the shorthand.
-        let same = tiled.base_color_image() or panic!("no image")
-        assert(same.index() == image.index())
     })
 }
 
@@ -53,24 +50,24 @@ fn each_material_extension_is_read() {
     each_feature(fn(a) {
         let m = a.find_material("Lacquer") or panic!("no material")
         let coat = m.clearcoat() or panic!("no clearcoat")
-        assert(coat.factor == 0.75 && coat.roughness == 0.125)
+        assert(coat.factor() == 0.75 && coat.roughness() == 0.125)
         let coat_normal = m.texture(.ClearcoatNormal) or panic!("no texture")
         assert(coat_normal.kind() == TextureKind::ClearcoatNormal && coat_normal.name() == "bricks")
         assert(m.texture(.Clearcoat) == none && m.texture(.BaseColor) == none)
         assert(m.transmission() == 0.5 && about(m.ior(), 1.45) && m.dispersion() == 0.25)
         let volume = m.volume() or panic!("no volume")
-        assert(volume.thickness == 2.0 && volume.attenuation_distance == 3.0)
-        assert(about3(volume.attenuation_color, Vec3{ x: 1.0, y: 0.5, z: 0.25 }))
+        assert(volume.thickness() == 2.0 && volume.attenuation_distance() == 3.0)
+        assert(about3(volume.attenuation_color(), Vec3{ x: 1.0, y: 0.5, z: 0.25 }))
         let specular = m.specular() or panic!("no specular")
-        assert(specular.factor == 0.5 && about3(specular.color, Vec3{ x: 1.0, y: 0.75, z: 0.5 }))
+        assert(specular.factor() == 0.5 && about3(specular.color(), Vec3{ x: 1.0, y: 0.75, z: 0.5 }))
         let sheen = m.sheen() or panic!("no sheen")
-        assert(sheen.roughness == 0.625 && about3(sheen.color, Vec3{ x: 0.25, y: 0.5, z: 1.0 }))
+        assert(sheen.roughness() == 0.625 && about3(sheen.color(), Vec3{ x: 0.25, y: 0.5, z: 1.0 }))
         // Its defaults where the file gives none: an ior of 1.3, from 100 nanometres.
         let film = m.iridescence() or panic!("no iridescence")
-        assert(film.factor == 1.0 && about(film.ior, 1.3) && film.thickness_min == 100.0)
-        assert(film.thickness_max == 500.0)
+        assert(film.factor() == 1.0 && about(film.ior(), 1.3) && film.thickness_min() == 100.0)
+        assert(film.thickness_max() == 500.0)
         let grain = m.anisotropy() or panic!("no anisotropy")
-        assert(grain.strength == 0.5 && grain.rotation == 1.5)
+        assert(grain.strength() == 0.5 && grain.rotation() == 1.5)
         assert(m.diffuse_transmission() == none)
         // A material of none.
         let plain = a.find_material("Plain") or panic!("no material")
@@ -119,9 +116,9 @@ fn a_primitive_has_its_custom_attributes_and_extras() {
         assert(names.len() == 2 && names[0].as_str() == "POSITION")
         assert(names[1].as_str() == "_HEAT")
         let heat = p.attribute("_HEAT") or panic!("no heat")
-        assert(heat.width == 1 && heat.count() == 3 && heat.get(2)[0] == 1.0)
+        assert(heat.width() == 1 && heat.count() == 3 && heat.get(2)[0] == 1.0)
         let position = p.attribute("POSITION") or panic!("no position")
-        assert(position.width == 3 && position.get(1)[0] == 1.0)
+        assert(position.width() == 3 && position.get(1)[0] == 1.0)
         assert(p.attribute("_COLD") == none)
         // No indices: one for each vertex.
         assert(p.index_count() == 3 && p.extras().number("lod") == 1.0)
@@ -132,13 +129,13 @@ fn a_primitive_has_its_custom_attributes_and_extras() {
 fn an_image_may_be_a_data_uri() {
     each_feature(fn(a) {
         let dot = a.find_image("dot") or panic!("no image")
-        assert(dot.mime_type() == "image/png" && dot.uri() == "" && dot.path() == none)
-        let bytes = dot.bytes()
+        assert(dot.mime_type() == "image/png" && dot.uri() == none && dot.path() == none)
+        let bytes = dot.bytes() or panic!("no bytes")
         // A PNG's signature, and its end.
         assert(bytes.len > 40 && bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78)
         assert(bytes[bytes.len - 4] == 174 && bytes[bytes.len - 1] == 130)
         let bricks = a.find_image("bricks") or panic!("no image")
-        assert(bricks.mime_type() == "image/png" && bricks.bytes()[1] == 80)
+        assert(bricks.mime_type() == "image/png" && (bricks.bytes() or panic!("no bytes"))[1] == 80)
     })
 }
 
@@ -188,32 +185,32 @@ fn a_shape_key_moves_vertices_by_its_weight() {
         assert(p.target_tangents(0).len() == 0)
         // Half a smile and all of grow.
         let weights: [2]f32 = [0.5, 1.0]
-        let moved = p.morphed_positions(weights[..])
-        assert(about3(moved[0], Vec3{ x: 0.0, y: 0.0, z: 0.5 }))
-        assert(about3(moved[1], Vec3{ x: 3.0, y: 0.0, z: 0.0 }))
-        assert(about3(moved[2], Vec3{ x: 0.0, y: 1.0, z: 0.0 }))
+        let mut m = p.morph()
+        assert(m.blend(weights[..]))
+        assert(about3(m.positions()[0], Vec3{ x: 0.0, y: 0.0, z: 0.5 }))
+        assert(about3(m.positions()[1], Vec3{ x: 3.0, y: 0.0, z: 0.0 }))
+        assert(about3(m.positions()[2], Vec3{ x: 0.0, y: 1.0, z: 0.0 }))
         // (0, 0, 1) and half of (1, 0, -1) is (0.5, 0, 0.5), made of length 1.
-        let turned = p.morphed_normals(weights[..])
-        assert(about3(turned[0], Vec3{ x: 0.7071068, y: 0.0, z: 0.7071068 }))
-        assert(about3(turned[1], Vec3{ x: 0.0, y: 0.0, z: 1.0 }))
+        assert(about3(m.normals()[0], Vec3{ x: 0.7071068, y: 0.0, z: 0.7071068 }))
+        assert(about3(m.normals()[1], Vec3{ x: 0.0, y: 0.0, z: 1.0 }))
         // No weights is the mesh as it is; too few count the rest as none.
         let no_weights = List<f32>()
-        let none_at_all = p.morphed_positions(no_weights[..])
-        assert(about3(none_at_all[1], Vec3{ x: 1.0, y: 0.0, z: 0.0 }))
+        assert(m.blend(no_weights[..]))
+        assert(about3(m.positions()[1], Vec3{ x: 1.0, y: 0.0, z: 0.0 }))
         let one: [1]f32 = [1.0]
-        let only_smile = p.morphed_positions(one[..])
-        assert(about3(only_smile[0], Vec3{ x: 0.0, y: 0.0, z: 1.0 }))
-        assert(about3(only_smile[1], Vec3{ x: 1.0, y: 0.0, z: 0.0 }))
+        assert(m.blend(one[..]))
+        assert(about3(m.positions()[0], Vec3{ x: 0.0, y: 0.0, z: 1.0 }))
+        assert(about3(m.positions()[1], Vec3{ x: 1.0, y: 0.0, z: 0.0 }))
     })
 }
 
 #[test]
 fn an_animation_has_channels_each_moving_a_node() {
     each_feature(fn(a) {
-        assert(a.animation_count() == 1 && a.animations().len() == 1)
+        assert(a.animations().len() == 1)
         let bounce = a.find_animation("Bounce") or panic!("no animation")
         assert(a.find_animation("Walk") == none && bounce.index() == 0)
-        assert((bounce.extras().flag("loop") or false) && bounce.channel_count() == 3)
+        assert((bounce.extras().flag("loop") or false) && bounce.channels().len() == 3)
         assert(about(bounce.start(), 0.0) && about(bounce.end(), 2.0))
         let mut names = List<String>()
         for c in bounce.channels() {
@@ -228,10 +225,10 @@ fn an_animation_has_channels_each_moving_a_node() {
         assert(smile.path() == .Weights && smile.interpolation() == .Linear)
         // A cubic spline's values are three to a key: its tangent in, value, tangent out.
         let keys = up.values()
-        assert(keys.width == 3 && keys.count() == 6 && up.times().len() == 2)
+        assert(keys.width() == 3 && keys.count() == 6 && up.times().len() == 2)
         assert(about(keys.get(4)[1], 2.0))
         // A mesh's weights are as many to a key as it has targets.
-        assert(smile.values().width == 2 && smile.values().count() == 2)
+        assert(smile.values().width() == 2 && smile.values().count() == 2)
     })
 }
 
@@ -260,7 +257,7 @@ fn a_channel_is_sampled_as_it_interpolates() {
 fn a_pose_places_every_node_as_an_animation_does() {
     each_feature(fn(a) {
         let rest = a.rest_pose()
-        assert(rest.len() == a.node_count())
+        assert(rest.len() == a.nodes().len())
         // At rest, every node is where the file places it.
         let worlds = rest.world_transforms()
         for node in a.nodes() {
@@ -273,7 +270,8 @@ fn a_pose_places_every_node_as_an_animation_does() {
         let map = a.find_node("Map") or panic!("no node")
         let blob = a.find_node("Blob") or panic!("no node")
         let bounce = a.find_animation("Bounce") or panic!("no animation")
-        let mut pose = bounce.pose(0.5)
+        let mut pose = a.rest_pose()
+        bounce.apply(&mut pose, 0.5)
         assert(about3(pose.translation(car.index()), Vec3{ x: 0.0, y: 1.125, z: 0.0 }))
         assert(about(pose.rotation(map.index()).w, 1.0))
         let w = pose.weights(blob.index())
@@ -300,7 +298,7 @@ fn a_node_may_draw_its_mesh_many_times() {
         let names = cars.instance_attribute_names()
         assert(names.len() == 4 && names[3].as_str() == "_ID")
         let ids = cars.instance_attribute("_ID") or panic!("no ids")
-        assert(ids.width == 1 && ids.count() == 3 && about(ids.get(2)[0], 3.0))
+        assert(ids.width() == 1 && ids.count() == 3 && about(ids.get(2)[0], 3.0))
         assert(cars.instance_attribute("_COLOR") == none)
         let local = cars.instance_transforms()
         assert(local.len() == 3)
@@ -323,7 +321,7 @@ fn a_node_may_draw_its_mesh_many_times() {
 fn a_skin_may_name_its_skeleton_and_no_bind_matrices() {
     each_feature(fn(a) {
         let bare = a.find_skin("Bare") or panic!("no skin")
-        assert(a.find_skin("Rig") == none && bare.joint_count() == 2)
+        assert(a.find_skin("Rig") == none && bare.joints().len() == 2)
         let top = bare.skeleton() or panic!("no skeleton")
         assert(top.name() == "Blob" && bare.find_joint("Blob.001") == 1)
         let rig = bare.extras().text("rig") or panic!("no rig")
@@ -335,6 +333,30 @@ fn a_skin_may_name_its_skeleton_and_no_bind_matrices() {
             assert(node.skin() == none)
         }
     })
+}
+
+/// What its shape keys make of `p` at `weights`, worked out here from its targets, to hold
+/// `Morph::blend` to: its positions, and its normals made of length 1.
+fn by_hand(p: &Primitive, weights: &[]f32) -> (List<Vec3>, List<Vec3>) {
+    let mut positions = p.positions()
+    let mut normals = p.normals()
+    for t in 0..p.target_count() {
+        if t >= weights.len {
+            continue
+        }
+        let moves = p.target_positions(t)
+        for i in 0..moves.len() {
+            positions[i] = positions[i] + moves[i] * weights[t]
+        }
+        let turns = p.target_normals(t)
+        for i in 0..turns.len() {
+            normals[i] = normals[i] + turns[i] * weights[t]
+        }
+    }
+    for i in 0..normals.len() {
+        normals[i] = normals[i].normalized()
+    }
+    return (positions, normals)
 }
 
 /// The blob's shape keys, read once, from an asset gone once they are.
@@ -357,7 +379,7 @@ fn shape_keys_read_once_blend_as_the_file_does() {
         // Before any blend, the shape as the mesh has it.
         assert(about3(m.positions()[1], Vec3{ x: 1.0, y: 0.0, z: 0.0 }))
         assert(m.weights().len() == 2 && m.weights()[0] == 0.0)
-        // Each blend, the shape `morphed_positions` gives of the same weights.
+        // Each blend, the shape the keys make of the same weights, worked out by hand.
         let mut cases = List<List<f32>>()
         for w in [[0.5, 1.0], [1.0, 0.0], [0.0, 0.25], [0.0, 0.0], [2.0, -1.0]] {
             let mut ws = List<f32>()
@@ -367,8 +389,7 @@ fn shape_keys_read_once_blend_as_the_file_does() {
         }
         for &ws in cases {
             assert(m.blend(ws[..]))
-            let positions = p.morphed_positions(ws[..])
-            let normals = p.morphed_normals(ws[..])
+            let (positions, normals) = by_hand(&p, ws[..])
             for i in 0..3 {
                 assert(about3(m.positions()[i], positions[i]))
                 assert(about3(m.normals()[i], normals[i]))
@@ -405,7 +426,7 @@ fn shape_keys_read_once_outlive_their_asset() {
 fn a_normal_map_may_be_a_webp_alone() {
     each_feature(fn(a) {
         let tiled = a.find_material("Tiled") or panic!("no material")
-        let normal = tiled.normal_texture() or panic!("no texture")
+        let normal = tiled.texture(.Normal) or panic!("no texture")
         assert(normal.scale() == 0.5 && normal.transform() == none && normal.texcoord() == 0)
         // No sampler: repeated, and filtered as the program likes.
         assert(normal.wrap_u() == Wrap::Repeat && normal.mag_filter() == none)
@@ -413,20 +434,18 @@ fn a_normal_map_may_be_a_webp_alone() {
         assert(webp.name() == "bumps" && webp.mime_type() == "image/webp")
         let image = normal.image() or panic!("no image")
         assert(image.index() == webp.index())
-        let shorthand = tiled.normal_image() or panic!("no image")
-        assert(shorthand.index() == webp.index())
-        let occlusion = tiled.occlusion_texture() or panic!("no texture")
+        let occlusion = tiled.texture(.Occlusion) or panic!("no texture")
         assert(occlusion.scale() == 0.25 && occlusion.texcoord() == 1)
-        assert(tiled.emissive_texture() == none && tiled.metallic_roughness_texture() == none)
+        assert(tiled.texture(.Emissive) == none && tiled.texture(.MetallicRoughness) == none)
         let plain = a.find_material("Plain") or panic!("no material")
-        assert(plain.base_color_texture() == none && plain.base_color_image() == none)
+        assert(plain.texture(.BaseColor) == none)
     })
 }
 
 #[test]
 fn a_perspective_camera_has_its_field_of_view() {
     each_feature(fn(a) {
-        assert(a.camera_count() == 3 && a.cameras().len() == 3)
+        assert(a.cameras().len() == 3)
         let eye = a.find_node("Eye") or panic!("no eye")
         let lens = eye.camera() or panic!("no camera")
         assert(lens.name() == "Lens" && lens.index() == 0 && lens.extras().number("lens") == 50.0)

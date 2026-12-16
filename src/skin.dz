@@ -39,7 +39,7 @@ pub view struct Skin {
     }
 
     /// How many joints it has.
-    pub fn joint_count(&self) -> usize {
+    pub(module) fn joint_count(&self) -> usize {
         return self.at().joints_count
     }
 
@@ -122,21 +122,12 @@ pub view struct Skin {
         return out
     }
 
-    /// Each joint's matrix as the asset places its nodes, its rest pose, for `node`, the
-    /// node that draws the skinned mesh: `Primitive::skinned_positions`'s. A joint's is
-    /// the inverse of `node`'s world transform, times the joint's, times its inverse bind
-    /// matrix, as glTF skins a vertex: a mesh in its rest pose has the identity for each.
-    pub fn joint_matrices(&self, node: &Node) -> List<Mat4> {
-        let mut worlds = List<Mat4>()
-        for joint in self.joints() {
-            worlds.push(joint.world_transform())
-        }
-        return self.joint_matrices_of(worlds, node.world_transform())
-    }
-
     /// Each joint's matrix as `pose` places its nodes, for `node`, the node that draws the
-    /// skinned mesh: an animation's pose, `Animation::pose`, for `skinned_positions`.
-    pub fn joint_matrices_in(&self, pose: &Pose, node: &Node) -> List<Mat4> {
+    /// skinned mesh: `Primitive::skinned_positions`'s. A joint's is the inverse of `node`'s
+    /// world transform, times the joint's, times its inverse bind matrix, as glTF skins a
+    /// vertex: in `Asset::rest_pose` each is the identity, and an animation's pose,
+    /// `Animation::apply`, poses the mesh.
+    pub fn joint_matrices(&self, pose: &Pose, node: &Node) -> List<Mat4> {
         let all = pose.world_transforms()
         let mut worlds = List<Mat4>()
         for joint in self.joints() {
@@ -147,6 +138,8 @@ pub view struct Skin {
 
     /// Each joint's matrix, of each joint's world transform and the skinned node's.
     pub(module) fn joint_matrices_of(&self, worlds: List<Mat4>, node_world: Mat4) -> List<Mat4> {
+        // A node scaled to nothing has no inverse, and draws its mesh as nothing whatever its
+        // joints do: any matrix serves, and the identity is the one that changes nothing.
         let to_mesh = node_world.inverse() or Mat4::identity()
         let ibms = self.inverse_bind_matrices()
         let mut out = List<Mat4>()

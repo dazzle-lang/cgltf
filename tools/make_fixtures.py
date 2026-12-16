@@ -292,3 +292,44 @@ def finish(gltf, buf):
 
 
 write_both("features", finish(features, fbuf), fbuf)
+
+# What a file may hold that Blender does not write, in tests/odd.gltf and tests/odd.glb: no
+# scene named to show, a primitive of no positions, which nothing draws, and indices a
+# sparse accessor of no buffer view gives, all 0 but where its values say.
+obuf = Buffer()
+square = obuf.floats([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], "VEC3")
+heat = obuf.floats([(0.5,), (1.0,), (0.25,), (0.0,)], "SCALAR")
+# 0, 2, 1, 0, 3, 2: the 0s are the accessor's own, and the rest its sparse values.
+changed_at = obuf.view(struct.pack("<4H", 1, 2, 4, 5))
+changed_to = obuf.view(struct.pack("<4H", 2, 1, 3, 2))
+obuf.accessors.append({"componentType": 5123, "count": 6, "type": "SCALAR", "sparse": {
+    "count": 4, "indices": {"bufferView": changed_at, "componentType": 5123},
+    "values": {"bufferView": changed_to}}})
+sparse_indices = len(obuf.accessors) - 1
+odd = {
+    "asset": {"version": "2.0", "generator": "dazzle-lang/cgltf tests"},
+    "scenes": [{"name": "First", "nodes": [0]}, {"name": "Second", "nodes": [1]}],
+    "nodes": [{"name": "Square", "mesh": 0}, {"name": "Heat", "mesh": 1}],
+    "meshes": [
+        {"name": "Square", "primitives": [
+            {"attributes": {"POSITION": square}, "indices": sparse_indices}]},
+        {"name": "Heat", "primitives": [{"attributes": {"_HEAT": heat}}]},
+    ],
+}
+write_both("odd", finish(odd, obuf), obuf)
+
+# Files `Asset::load` refuses, each for one thing in it, which its error names: meshes
+# compressed as cgltf does not decode, a buffer of no bytes, an image whose `data:` URI is no
+# base64, and an image of neither bytes nor a file.
+REFUSED = HERE / "refused"
+REFUSED.mkdir(exist_ok=True)
+refused = {
+    "draco": {"extensionsUsed": ["KHR_draco_mesh_compression"],
+              "extensionsRequired": ["KHR_draco_mesh_compression"]},
+    "no_bytes": {"buffers": [{"name": "level", "byteLength": 4}]},
+    "bad_image": {"images": [{"name": "planks", "uri": "data:image/png;base64,*not*"}]},
+    "no_image": {"images": [{"name": "ghost", "mimeType": "image/png"}]},
+}
+for name, body in refused.items():
+    text = json.dumps(dict({"asset": {"version": "2.0"}}, **body), indent=1) + "\n"
+    (REFUSED / (name + ".gltf")).write_bytes(text.encode())

@@ -107,7 +107,7 @@ pub view struct Mesh {
     }
 
     /// How many primitives it has.
-    pub fn primitive_count(&self) -> usize {
+    pub(module) fn primitive_count(&self) -> usize {
         return self.at().primitives_count
     }
 
@@ -122,15 +122,15 @@ pub view struct Mesh {
     }
 
     /// The box around all of its primitives, in the mesh's own space: before a node's
-    /// transform.
-    pub fn bounds(&self) -> Bounds {
-        let mut out = Bounds{}
+    /// transform. `none` for a mesh of no vertices, which has no box.
+    pub fn bounds(&self) -> Bounds? {
+        let mut out: Bounds? = none
         for p in self.primitives() {
-            let b = p.bounds()
-            if p.index() == 0 {
-                out = b
+            let b = p.bounds() or continue
+            if let so_far = out {
+                out = so_far.joined(b)
             } else {
-                out = out.joined(b)
+                out = b
             }
         }
         return out
@@ -223,7 +223,9 @@ pub enum Topology {
     LineStrip
 }
 
-/// A box, its sides along the axes: what a mesh fills, for collisions and culling.
+/// A box, its sides along the axes: what a mesh fills, for collisions and culling. A value
+/// of the program's, as a `Vec3` is, to move and join: `Mesh::bounds` is the file's box,
+/// copied, and changing it changes nothing in the asset.
 pub struct Bounds {
     pub min: Vec3
     pub max: Vec3
@@ -297,14 +299,19 @@ pub view struct Primitive {
         }
     }
 
-    /// The attribute's accessor, null if it has none.
+    /// The attribute's accessor of the `set`th set, null if it has none.
     fn accessor(
         &self,
         kind: native::cgltf_attribute_type,
-        set: i32
+        set: usize
     ) -> ^native::cgltf_accessor in self@asset {
+        // cgltf numbers sets in an `int`: a set past it is one no file has, and never one
+        // read in its place.
+        if set > 0x7FFFFFFF {
+            return null
+        }
         unsafe {
-            return native::dzcgltf_find_accessor(self.at(), kind, set)
+            return native::dzcgltf_find_accessor(self.at(), kind, set as i32)
         }
     }
 
@@ -398,7 +405,7 @@ pub view struct Primitive {
             }
             if m_asset.text(a.name) == name {
                 let (values, width) = unpacked(a.data)
-                return Floats{ values: values, width: width }
+                return Floats{ m_values: values, m_width: width }
             }
         }
         return none
@@ -465,56 +472,26 @@ pub view struct Primitive {
         return vec3s(self.target_accessor(target, .cgltf_attribute_type_tangent))
     }
 
-    /// Its positions with its morph targets added in, each by its weight: what a shape key
-    /// of a Value of 0.5 makes of the mesh. `weights` has one for each target, as
-    /// `Mesh::weights` and `Node::weights` give them, and a target past its end counts for
-    /// none.
+    /// Its shape keys read once, and blended into its positions and normals by weights:
+    /// what a shape key of a Value of 0.5 makes of the mesh, or a character's talking mouth,
+    /// blended every frame without reading the file again. See `Morph`.
     ///
     /// ```dz
-    /// let mut weights = mesh.weights()
+    /// let mut face = p.morph()
+    /// let mut weights = node.weights()
     /// weights[mesh.find_target("Smile") or 0] = 1.0
-    /// model.mesh_mut(0).set_vertices(to_rl(p.morphed_positions(weights[..]))[..])
+    /// face.blend(weights[..])
+    /// let smiling = face.positions()
     /// ```
-    pub fn morphed_positions(&self, weights: &[]f32) -> List<Vec3> {
-        // A program that blends every frame wants `morph`, which reads the keys once.
-        let mut out = self.positions()
-        for t in 0..self.target_count() {
-            if t >= weights.len || weights[t] == 0.0 {
-                continue
-            }
-            add_scaled(&mut out, self.target_positions(t), weights[t])
-        }
-        return out
-    }
-
-    /// Its shape keys read once, to blend every frame without reading the file again:
-    /// what a character's talking mouth wants. See `Morph`.
     pub fn morph(&self) -> Morph {
         return Morph(&self)
     }
 
-    /// Its normals with its morph targets added in, each by its weight, as
-    /// `morphed_positions`, and each made of length 1 again. Empty for a primitive without
-    /// normals.
-    pub fn morphed_normals(&self, weights: &[]f32) -> List<Vec3> {
-        let mut out = self.normals()
-        for t in 0..self.target_count() {
-            if t >= weights.len || weights[t] == 0.0 {
-                continue
-            }
-            add_scaled(&mut out, self.target_normals(t), weights[t])
-        }
-        for i in 0..out.len() {
-            out[i] = out[i].normalized()
-        }
-        return out
-    }
-
     /// Each vertex's four joints of the `set`th set, 0 the first, as indices into its
     /// node's `Skin::joint`: a Blender vertex's four strongest groups. Empty for a primitive
-    /// without.
-    pub fn joints(&self, set: u32 = 0) -> List<[4]u32> {
-        let (values, width) = unpacked(self.accessor(.cgltf_attribute_type_joints, set as i32))
+    /// without. Each a `u32`, as the GPU takes them, which glTF writes in 8 or 16 bits.
+    pub fn joints(&self, set: usize = 0) -> List<[4]u32> {
+        let (values, width) = unpacked(self.accessor(.cgltf_attribute_type_joints, set))
         let mut out = List<[4]u32>()
         let mut i: usize = 0
         while width == 4 && i + 4 <= values.len() {
@@ -526,8 +503,8 @@ pub view struct Primitive {
 
     /// How much each vertex follows each of its four `joints` of the `set`th set, from 0 to
     /// 1, which add to 1. Empty for a primitive without.
-    pub fn joint_weights(&self, set: u32 = 0) -> List<Vec4> {
-        return vec4s(self.accessor(.cgltf_attribute_type_weights, set as i32), 0.0)
+    pub fn joint_weights(&self, set: usize = 0) -> List<Vec4> {
+        return vec4s(self.accessor(.cgltf_attribute_type_weights, set), 0.0)
     }
 
     /// Its positions as its skin's joints place them: each vertex moved by its joints'
@@ -565,8 +542,8 @@ pub view struct Primitive {
 
     /// Each vertex's texture coordinates of the `set`th set, 0 the first: a Blender UV map.
     /// Empty for a primitive without.
-    pub fn texcoords(&self, set: u32 = 0) -> List<Vec2> {
-        let floats = unpacked(self.accessor(.cgltf_attribute_type_texcoord, set as i32))
+    pub fn texcoords(&self, set: usize = 0) -> List<Vec2> {
+        let floats = unpacked(self.accessor(.cgltf_attribute_type_texcoord, set))
         let mut out = List<Vec2>()
         let (values, width) = floats
         let mut i: usize = 0
@@ -579,8 +556,8 @@ pub view struct Primitive {
 
     /// Each vertex's colour, linear RGBA from 0 to 1, of the `set`th set: a Blender colour
     /// attribute. An RGB one has an alpha of 1. Empty for a primitive without.
-    pub fn colors(&self, set: u32 = 0) -> List<Vec4> {
-        return vec4s(self.accessor(.cgltf_attribute_type_color, set as i32), 1.0)
+    pub fn colors(&self, set: usize = 0) -> List<Vec4> {
+        return vec4s(self.accessor(.cgltf_attribute_type_color, set), 1.0)
     }
 
     /// Which vertices make its shape, by their index: each three a triangle, for
@@ -602,15 +579,25 @@ pub view struct Primitive {
         let dest = unsafe {
             out[..].ptr as ^mut void
         }
-        native::dzcgltf_accessor_unpack_indices(acc, dest, 4, n)
+        if native::dzcgltf_accessor_unpack_indices(acc, dest, 4, n) == n {
+            return out
+        }
+        // cgltf unpacks no sparse indices, nor those of no buffer view, which are all 0 but
+        // where a sparse accessor says: read as floats, which cgltf reads any accessor as,
+        // and which hold every index up to 2^24 exactly.
+        let (values, _) = unpacked(acc)
+        for i in 0..n {
+            out[i] = values[i] as u32
+        }
         return out
     }
 
-    /// The box around its positions, as the file gives it: glTF requires one.
-    pub fn bounds(&self) -> Bounds {
+    /// The box around its positions, as the file gives it, which glTF requires: `none` for a
+    /// primitive of no positions, which glTF allows and nothing draws.
+    pub fn bounds(&self) -> Bounds? {
         let p = self.accessor(.cgltf_attribute_type_position, 0)
         if p == null {
-            return Bounds{}
+            return none
         }
         let acc = unsafe {
             &p[0]
@@ -623,7 +610,7 @@ pub view struct Primitive {
         }
         let positions = self.positions()
         if positions.len() == 0 {
-            return Bounds{}
+            return none
         }
         let mut out = Bounds{ min: positions[0], max: positions[0] }
         for v in positions {
@@ -634,24 +621,35 @@ pub view struct Primitive {
 }
 
 /// An attribute's values as floats, `width` to each vertex: one for a scalar, three for a
-/// vector of three, so the `i`th vertex's are `values[i * width..(i + 1) * width]`.
+/// vector of three, so the `i`th vertex's are `values()[i * width..(i + 1) * width]`, which
+/// is `get(i)`. Copied out of the asset, and read-only, as what it was read from is.
 pub struct Floats {
-    pub values: List<f32> = List<f32>()
-    pub width:  usize = 1
+    pub(module) m_values: List<f32> = List<f32>()
+    pub(module) m_width:  usize = 1
 }
 
 impl Floats {
+    /// Every value, each vertex's `width` after the one before's.
+    pub fn values(&self) -> &[]f32 in self@* {
+        return m_values[..]
+    }
+
+    /// How many floats each vertex has.
+    pub fn width(&self) -> usize {
+        return m_width
+    }
+
     /// How many vertices it has values for.
     pub fn count(&self) -> usize {
-        if width == 0 {
+        if m_width == 0 {
             return 0
         }
-        return values.len() / width
+        return m_values.len() / m_width
     }
 
     /// The `i`th vertex's values, `width` of them.
     pub fn get(&self, i: usize) -> &[]f32 in self@* {
-        return values[i * width..(i + 1) * width]
+        return m_values[i * m_width..(i + 1) * m_width]
     }
 }
 
@@ -716,15 +714,6 @@ fn skinned(
         }
     }
     return out
-}
-
-/// Each of `deltas` times `weight` added to `out`'s of the same index: as many as both have.
-fn add_scaled(out: &mut List<Vec3>, deltas: List<Vec3>, weight: f32) {
-    let mut i: usize = 0
-    while i < out.len() && i < deltas.len() {
-        out[i] = out[i] + deltas[i] * weight
-        i += 1
-    }
 }
 
 fn vec3s(acc: ^native::cgltf_accessor) -> List<Vec3> {
