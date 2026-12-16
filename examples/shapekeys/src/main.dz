@@ -3,12 +3,20 @@
 // read from the file once, `Primitive::morph`; each frame `Morph::blend` works out the shape
 // of their weights in place, and only when they changed is it sent to the GPU,
 // `ModelMeshMut::set_vertices`. The models are made by `raylib_model.dz`, a copy of
-// `examples/raylib_model`'s.
+// `examples/raylib_model`'s, and lit by a shader of the example's own, `vert.glsl` and
+// `frag.glsl`.
 //
 // Space starts and stops the talking. Left and right choose a shape key, and up and down
 // move it, as a program would set a smile or a frown over the talking.
 //
-//   dz run examples/shapekeys -- character.glb Head MouthOpen
+// It runs in a browser too, the model and the shaders built into the page:
+//
+//   dz run examples/shapekeys
+//   dz run examples/shapekeys --target web
+//
+// The model is `assets/rig.glb`, which `files` in `dazzle.toml` ships with it. Another can be
+// named, with its object and its mouth's shape key; as the program starts in its own folder,
+// give its whole path: `dz run examples/shapekeys -- C:/models/character.glb Head MouthOpen`.
 
 /// raylib's vectors of `vs`, into `out`, which keeps its memory from one frame to the next.
 fn copy_to_rl(vs: &[]Vec3, out: &mut List<rl::Vector3>) kills out@items {
@@ -87,7 +95,7 @@ fn blinking(t: f32) -> f32 {
 #[main_thread]
 fn main() {
     let args = std::Process::args()
-    let mut path = String("../../tests/rig.glb")
+    let mut path = String("assets/rig.glb")
     let mut name = String("Head")
     let mut mouth_key = String("MouthOpen")
     if args.len() > 1 {
@@ -127,9 +135,28 @@ fn main() {
     }
     let eyes = mesh.find_target("Blink")
 
+    // A window that can be resized, which in a browser is a canvas the size of the page:
+    // raylib fits it to the page whenever the page changes size, and at once when it is
+    // told the smallest size it may have.
+    rl::set_config_flags(.{ .WINDOW_RESIZABLE })
     rl::init_window(1024, 640, "shape keys")
     defer rl::close_window()
+    rl::set_window_min_size(320, 240)
     rl::set_target_fps(60)
+
+    // The shaders' text is built into the program, `#load`, so no file need be beside it. A
+    // browser draws with WebGL, whose shaders are GLSL ES 1.00, not the desktop's GLSL 3.30.
+    #if OS_WEB {
+        let vert = String(#load("vert_web.glsl"))
+        let frag = String(#load("frag_web.glsl"))
+    } #else {
+        let vert = String(#load("vert.glsl"))
+        let frag = String(#load("frag.glsl"))
+    }
+    let mut shader = rl::Shader::load_from_memory(vert.as_cstr(), frag.as_cstr())
+    let view_at = shader.get_location("viewPosition")
+    // The light comes from above, in front and to the right.
+    shader.set_value(shader.get_location("lightDirection"), [-0.4f, -1.0f, -0.6f][..], .VEC3)
 
     // What is sent to the GPU, kept from frame to frame.
     let mut vertices = List<rl::Vector3>()
@@ -146,6 +173,9 @@ fn main() {
             return
         }
         send(&mut model, &morph, &mut vertices, &mut normals)
+        for i in 0..model.material_count() {
+            model.set_material_shader(i, &shader)
+        }
         models.push(model)
         morphs.push(morph)
     }
@@ -205,6 +235,9 @@ fn main() {
             }
         }
 
+        // Where the camera is, for the shader's highlight.
+        let eye = camera.position
+        shader.set_value(view_at, [eye.x, eye.y, eye.z][..], .VEC3)
         rl::begin_drawing()
         rl::clear_background(.RAYWHITE)
         rl::begin_mode3_d(camera)
@@ -221,7 +254,8 @@ fn main() {
             let line = format!("{} {} {}%", mark, mesh.target_name(t), (weights[t] * 100.0) as i32)
             rl::draw_text(line.as_cstr(), 10, 10 + 24 * t as i32, 20, .DARKGRAY)
         }
-        rl::draw_text("space: talk   left/right: choose a key   up/down: move it", 10, 610, 20, .GRAY)
+        let bottom = rl::get_screen_height() - 30
+        rl::draw_text("space: talk   left/right: choose a key   up/down: move it", 10, bottom, 20, .GRAY)
         rl::end_drawing()
     }
 }

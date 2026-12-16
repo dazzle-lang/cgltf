@@ -148,7 +148,11 @@ of 33,000 vertices and eight keys, a quarter of it moved by some key and two key
 it takes 0.2 ms a frame (clang, `--release`, Windows), where reading the keys from the file
 each frame took 0.5 ms. A shape wanted once, a mesh at its file's weights, is one `blend`.
 [`examples/shapekeys`](examples/shapekeys/src/main.dz) does so with raylib: a head that
-talks and blinks, and whose other keys the keyboard moves. raylib's own `rl::Model::load` reads no morph targets. The exporter
+talks and blinks, and whose other keys the keyboard moves, lit by a shader of its own. It
+runs in a browser as well, `dz run examples/shapekeys --target web`: a browser draws with
+WebGL, whose shaders are GLSL ES 1.00, so the example keeps a second copy of each,
+`vert_web.glsl` and `frag_web.glsl`, and `#if OS_WEB` picks them; its window is resizable,
+which in a page makes the canvas as large as the page. raylib's own `rl::Model::load` reads no morph targets. The exporter
 writes each key's normals with **Data › Shape Keys › Shape Key Normals**; without them a key
 moves its vertices and leaves their normals as the Basis has them.
 
