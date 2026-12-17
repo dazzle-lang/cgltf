@@ -63,17 +63,10 @@ fn noise(n: u64) -> f32 {
     return x as f32 / 1000.0
 }
 
-/// `t` past its last whole multiple of `period`, from 0 to `period`. Not `t % period`:
-/// Dazzle 0.4.1 accepts `%` on a float and emits C that does not compile
-/// (dazzle-lang/dazzle T-0730).
-fn wrapped(t: f32, period: f32) -> f32 {
-    return t - (t / period).floor() * period
-}
-
 /// How far open a talking mouth is `t` seconds in: syllables, five a second, each opened as
 /// far as a syllable of its own, in phrases of two seconds with a pause after each.
 fn talking(t: f32) -> f32 {
-    let phrase = wrapped(t, 2.6)
+    let phrase = t % 2.6
     if phrase > 2.0 {
         return 0.0
     }
@@ -85,7 +78,7 @@ fn talking(t: f32) -> f32 {
 
 /// How far shut eyes are `t` seconds in: a blink of a fifth of a second every four.
 fn blinking(t: f32) -> f32 {
-    let at = wrapped(t, 4.0)
+    let at = t % 4.0
     if at > 0.2 {
         return 0.0
     }
