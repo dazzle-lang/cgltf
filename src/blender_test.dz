@@ -150,8 +150,7 @@ fn a_mesh_of_two_materials_is_two_primitives() {
         } else {
             // The `.gltf` names it, beside itself.
             let path = image.path() or panic!("no path")
-            let uri = image.uri() or panic!("no uri")
-            assert(uri == "planks.png" && image.bytes() == none)
+            assert(image.uri() == "planks.png" && image.bytes() == none)
             assert(path.as_str() == "tests/blender/planks.png")
         }
     })

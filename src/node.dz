@@ -47,11 +47,6 @@ pub view struct Node {
         return Node(m_asset, native::dzcgltf_node_index(m_asset.data(), p))
     }
 
-    /// How many children it has.
-    pub(module) fn child_count(&self) -> usize {
-        return self.at().children_count
-    }
-
     /// Its children, in the file's order.
     pub fn children(&self) -> Nodes in self@asset {
         return Nodes(m_asset, .Children{ node: m_index })
@@ -70,15 +65,9 @@ pub view struct Node {
     /// Its first child named `name`; `none` if it has none. Only its children: `descendants`
     /// steps through their children too.
     pub fn find_child(&self, name: &str) -> Node? in self@asset {
-        // By index, not `children()`: `dz` takes what that steps through as in the node
-        // itself rather than in its asset, which spec §6.7 says it is not.
-        for i in 0..self.child_count() {
-            let child = unsafe {
-                self.at().children[i]
-            }
-            let node = Node(m_asset, native::dzcgltf_node_index(m_asset.data(), child))
-            if node.name() == name {
-                return node
+        for child in self.children() {
+            if child.name() == name {
+                return child
             }
         }
         return none

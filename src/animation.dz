@@ -403,10 +403,7 @@ pub struct Pose {
     /// The `node`th node's transform in the scene, as `Node::world_transform`.
     pub fn world_transform(&self, node: usize) -> Mat4 {
         let mut out = self.local_transform(node)
-        // Declared, then assigned: `let mut at = m_parents[node]` reads a wrong index with
-        // Dazzle 0.4.1 (dazzle-lang/dazzle T-0729).
-        let mut at: usize? = none
-        at = m_parents[node]
+        let mut at = m_parents[node]
         loop {
             let p = at or break
             out = self.local_transform(p) * out
