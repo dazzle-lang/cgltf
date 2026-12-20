@@ -73,11 +73,12 @@ nothing looks like a way to change the asset: `material.clearcoat()`'s `factor()
 Counts, indices and a UV map's or a colour set's number are `usize`, as a `List`'s are.
 
 **With raylib.** [`examples/raylib_model`](examples/raylib_model/src/raylib_model.dz) is a
-file to copy into a program that draws glTF with raylib, one function to a job: a
-primitive's positions, normals and UV map as raylib's vectors, its indices narrowed to
-raylib's 16 bits, its material's base colour, its node's world transform, and its base
-colour texture, from the image's bytes or its file, each image loaded once and kept until
-the program frees it, since a raylib model does not. What raylib cannot draw, a primitive
+file to copy into a program that draws glTF with raylib's binding 0.5.0, one function to a
+job: a primitive's positions, normals and UV map, which raylib takes as `std`'s `Vec3` and
+`Vec2` are, its indices narrowed to raylib's 16 bits, its material's base colour, its node's
+world transform, and its base colour texture, from the image's bytes or its file, each
+image decoded once and made a texture for each model painted with it, which the model frees
+as it goes. What raylib cannot draw, a primitive
 past 65,536 vertices or of points or lines, and an image it cannot read, is an error that
 says why, never a crash. [`examples/viewer`](examples/viewer/src/main.dz) draws a level
 with a copy of it, and [`examples/shapekeys`](examples/shapekeys/src/main.dz) a head that

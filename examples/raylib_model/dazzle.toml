@@ -5,4 +5,4 @@ sources = ["src/**/*.dz"]
 [dependencies]
 std  = { open = true }
 gltf = { path = "../.." }
-rl   = { git = "https://github.com/dazzle-lang/raylib", version = "0.3.3" }
+rl   = { git = "https://github.com/dazzle-lang/raylib", version = "0.5.0" }

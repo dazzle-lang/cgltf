@@ -58,9 +58,11 @@ fn main() {
         eprintln!("{}", e.message)
         return
     }
-    rl::init_window(1024, 640, "glTF in raylib")
-    defer rl::close_window()
-    rl::set_target_fps(60)
+    let mut window = rl::Window::open(1024, 640, "glTF in raylib") or { e ->
+        eprintln!("{}", e.message)
+        return
+    }
+    window.set_target_fps(60)
 
     let mut textures = GltfTextures::new(&asset)
     let mut models = List<rl::Model>()
@@ -81,26 +83,25 @@ fn main() {
 
     let (center, radius) = extent_of(&asset)
     let mut camera = rl::Camera3D{
-        position: rl::Vector3::from_vec3(center + Vec3{ x: 1.2, y: 0.9, z: 1.5 } * radius),
-        target: rl::Vector3::from_vec3(center),
-        up: rl::Vector3{ x: 0.0, y: 1.0, z: 0.0 },
+        position: center + Vec3{ x: 1.2, y: 0.9, z: 1.5 } * radius,
+        target: center,
+        up: Vec3::Y,
         fovy: 45.0,
         projection: .PERSPECTIVE,
     }
     let mut frame: i64 = 0
-    while !rl::window_should_close() && frame != limit {
+    while !window.should_close() && frame != limit {
         rl::update_camera(&mut camera, .ORBITAL)
-        rl::begin_drawing()
-        rl::clear_background(.RAYWHITE)
-        rl::begin_mode3_d(camera)
-        for &m in models {
-            m.draw(rl::Vector3{}, 1.0, .WHITE)
+        let d = window.begin_drawing()
+        d.clear_background(.RAYWHITE)
+        {
+            let m = d.begin_mode_3d(camera)
+            for &model in models {
+                m.draw_model(model, Vec3::ZERO, 1.0, .WHITE)
+            }
+            m.draw_grid(20, radius / 5.0)
         }
-        rl::draw_grid(20, radius / 5.0)
-        rl::end_mode3_d()
-        rl::draw_text(path.as_cstr(), 10, 10, 20, .DARKGRAY)
-        rl::end_drawing()
+        d.draw_text(path, 10, 10, 20, .DARKGRAY)
         frame += 1
     }
-    textures.free()
 }

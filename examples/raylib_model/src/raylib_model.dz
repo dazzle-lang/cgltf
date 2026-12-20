@@ -1,5 +1,5 @@
 // A glTF primitive made into a raylib model: a file to copy into a program that reads glTF
-// with `gltf` (dazzle-lang/cgltf) and draws it with `rl` (dazzle-lang/raylib 0.3.3), into
+// with `gltf` (dazzle-lang/cgltf) and draws it with `rl` (dazzle-lang/raylib 0.5.0), into
 // its `src/` as it is, as `examples/viewer` and `examples/shapekeys` have it.
 //
 //     let mut textures = GltfTextures::new(&asset)
@@ -18,16 +18,15 @@
 //         }
 //     }
 //     // ... draw each frame ...
-//     textures.free()
 //
-// What it copies, each by a function of its own: the positions, normals and UV map, from
-// `std`'s `Vec3` and `Vec2` to raylib's; the indices, narrowed to raylib's 16 bits; the
+// What it makes, each by a function of its own: the positions, normals and UV map, which
+// raylib takes as `std`'s `Vec3` and `Vec2` are; the indices, narrowed to raylib's 16 bits; the
 // material's base colour; the node's world transform; and the base colour texture, from the
 // image's bytes in the file or its file beside it. What raylib cannot draw, a primitive of
 // more vertices than 16 bits number or of points or lines, is an error, never a crash nor a
-// model drawn wrong, and so is an image raylib cannot read. A model does not free the
-// textures it is painted with: `GltfTextures` keeps them, each image loaded once, until
-// `free`.
+// model drawn wrong, and so is an image raylib cannot read. A model takes the texture it is
+// painted with, and frees it as it goes: `GltfTextures` keeps each image's pixels, decoded
+// once, and makes each model that is painted with one a texture of its own of them.
 //
 // Left out: a skinned mesh is drawn as it rests, a node's GPU instances
 // (`EXT_mesh_gpu_instancing`) once, at the node, and every texture but the base colour's.
@@ -59,7 +58,7 @@ pub fn model_of(p: &gltf::Primitive, world: Mat4) !-> rl::Model {
     let shape = mesh_of(p) or return
     let mut model = rl::Model::from_mesh(shape)
     model.set_material_color(0, .ALBEDO, color_of(p))
-    model.set_transform(rl::Matrix::from_mat4(world))
+    model.set_transform(world)
     return model
 }
 
@@ -71,11 +70,11 @@ pub fn mesh_of(p: &gltf::Primitive) !-> rl::Mesh {
     check_drawable(p) or return
     let indices = indices_of(p) or return
     let positions = p.positions()
-    let mut shape = rl::Mesh::from_vertices(vectors3(positions[..])[..])
+    let mut shape = rl::Mesh::from_vertices(positions[..])
     // glTF gives every attribute one value for each vertex, or none at all.
     let normals = p.normals()
     if normals.len() == positions.len() {
-        shape.set_normals(vectors3(normals[..])[..])
+        shape.set_normals(normals[..])
     }
     // Without its UV map a mesh draws every pixel at its texture's corner: one colour, black
     // for a texture whose corner is.
@@ -118,7 +117,7 @@ pub fn indices_of(p: &gltf::Primitive) !-> List<u16> {
 /// The UV map a primitive's base colour texture lies on, moved as its
 /// `KHR_texture_transform` says, as raylib's: the first, for a primitive of no texture.
 /// Empty for a primitive without that map.
-pub fn uvs_of(p: &gltf::Primitive) -> List<rl::Vector2> {
+pub fn uvs_of(p: &gltf::Primitive) -> List<Vec2> {
     let mut set: usize = 0
     let mut moved: gltf::TextureTransform? = none
     if let material = p.material() {
@@ -127,13 +126,13 @@ pub fn uvs_of(p: &gltf::Primitive) -> List<rl::Vector2> {
             moved = t.transform()
         }
     }
-    let mut out = List<rl::Vector2>()
+    let mut out = List<Vec2>()
     for uv in p.texcoords(set) {
         let mut at = uv
         if let m = moved {
             at = m.apply(uv)
         }
-        out.push(rl::Vector2::from_vec2(at))
+        out.push(at)
     }
     return out
 }
@@ -148,7 +147,7 @@ pub fn color_of(p: &gltf::Primitive) -> rl::Color {
         c = material.base_color()
     }
     let srgb = Vec4{ x: to_srgb(c.x), y: to_srgb(c.y), z: to_srgb(c.z), w: c.w }
-    return rl::color_from_normalized(rl::Vector4::from_vec4(srgb))
+    return rl::color_from_normalized(srgb)
 }
 
 /// A linear channel, from 0 to 1, as sRGB stores it.
@@ -159,15 +158,6 @@ fn to_srgb(x: f32) -> f32 {
     return 1.055 * x.pow(1.0 / 2.4) - 0.055
 }
 
-/// raylib's vectors of `vs`.
-pub fn vectors3(vs: &[]Vec3) -> List<rl::Vector3> {
-    let mut out = List<rl::Vector3>()
-    for v in vs {
-        out.push(rl::Vector3::from_vec3(v))
-    }
-    return out
-}
-
 /// Its material's base colour texture on `model`, which `model_of` made of `p`. Nothing for
 /// a primitive of no texture; it fails for one whose image raylib cannot read, or whose
 /// UV map the primitive has not, and the model is then drawn in its colour alone.
@@ -176,7 +166,7 @@ pub fn paint(
     model: &mut rl::Model,
     p: &gltf::Primitive,
     textures: &mut GltfTextures
-) !-> void kills textures@loaded, textures@failed {
+) !-> void kills textures@pixels, textures@failed, model@textures {
     let material = p.material() or {
         return
     }
@@ -190,80 +180,70 @@ pub fn paint(
     model.set_material_texture(0, .ALBEDO, texture)
 }
 
-/// The textures of an asset's images on the GPU, each loaded once, as a material first
-/// needs it. A raylib model does not free the textures it is painted with, so these are
-/// freed by `free`, once nothing draws with them.
+/// The pixels of an asset's images, each decoded once, as a material first needs it, and
+/// made into a texture for each model painted with it: a model takes its texture and frees
+/// it as it goes, so models that share an image each have a copy of it on the GPU.
 pub struct GltfTextures {
-    loaded: List<rl::Texture?>
+    pixels: List<rl::Image?>
     /// Why each image did not load: empty for one that did, or is not tried yet.
     failed: List<String>
     tried:  List<bool>
 
-    tie @loaded = loaded[*]
+    tie @pixels = pixels[*]
     tie @failed = failed[*]
 }
 
 impl GltfTextures {
+    #[main_thread]
     pub fn new(asset: &gltf::Asset) -> GltfTextures {
-        let mut out = GltfTextures{ loaded: List<rl::Texture?>(), failed: List<String>(), tried: List<bool>() }
+        let mut out = GltfTextures{ pixels: List<rl::Image?>(), failed: List<String>(), tried: List<bool>() }
         for _ in 0..asset.images().len() {
-            out.loaded.push(none)
+            out.pixels.push(none)
             out.failed.push(String(""))
             out.tried.push(false)
         }
         return out
     }
 
-    /// The texture `t` draws with, loaded the first time, `load_texture`, and sampled as `t`
-    /// says, `set_sampling`. It fails for a texture of no image raylib can read, each time
-    /// it is asked for.
+    /// A texture for `t` to draw with, of its image's pixels, decoded the first time,
+    /// `decode`, with mipmaps and sampled as `t` says, `set_sampling`. It fails for a
+    /// texture of no image raylib can read, each time it is asked for.
     #[main_thread]
-    pub fn of(&mut self, t: &gltf::Texture) !-> rl::Texture kills self@loaded, self@failed {
+    pub fn of(&mut self, t: &gltf::Texture) !-> rl::Texture kills self@pixels, self@failed {
         let image = t.image() or {
             return error(ModelError::BadImage as u32, "its texture has no image")
         }
         let i = image.index()
         if !tried[i] {
             tried[i] = true
-            let texture = load_texture(&image) or { e ->
+            let decoded = decode(&image) or { e ->
                 failed[i] = e.message.clone()
                 return error(e.code, "{}", failed[i].as_str())
             }
-            set_sampling(texture, t)
-            self.loaded[i] = texture
+            self.pixels[i] = decoded
         }
-        let texture = self.loaded[i] or {
-            return error(ModelError::BadImage as u32, "{}", failed[i].as_str())
-        }
-        return texture
-    }
-
-    /// Frees every texture loaded, which nothing may draw with after.
-    #[main_thread]
-    pub fn free(&self) {
-        for t in loaded {
-            if let texture = t {
-                rl::unload_texture(texture)
+        if let &decoded = self.pixels[i] {
+            let mut texture = rl::Texture::from_image(decoded) or { e ->
+                return error(ModelError::BadImage as u32, "{} did not reach the GPU: {}", described(&image), e.message)
             }
+            texture.gen_mipmaps()
+            set_sampling(&texture, t)
+            return texture
         }
+        return error(ModelError::BadImage as u32, "{}", failed[i].as_str())
     }
 }
 
-/// An image's pixels on the GPU, with mipmaps: from its bytes in the file, a `.glb`'s or a
-/// `data:` URI's, or from its file beside a `.gltf`. It fails for an image raylib cannot
-/// read, a WebP or a KTX2, or one that does not decode.
+/// An image's pixels, from its bytes in the file, a `.glb`'s or a `data:` URI's, or from its
+/// file beside a `.gltf`. It fails for an image raylib cannot read, a WebP or a KTX2, or one
+/// that does not decode.
 #[main_thread]
-pub fn load_texture(image: &gltf::Image) !-> rl::Texture {
+pub fn decode(image: &gltf::Image) !-> rl::Image {
     let pixels = pixels_of(image) or return
     if !pixels.is_valid() {
         return error(ModelError::BadImage as u32, "raylib cannot decode {}", described(image))
     }
-    let mut texture = pixels.texture()
-    if texture.id == 0 {
-        return error(ModelError::BadImage as u32, "{} did not reach the GPU", described(image))
-    }
-    rl::gen_texture_mipmaps(&mut texture)
-    return texture
+    return pixels
 }
 
 /// An image's pixels in memory, as raylib decodes them: `is_valid` says whether it could.
@@ -272,7 +252,7 @@ pub fn load_texture(image: &gltf::Image) !-> rl::Texture {
 fn pixels_of(image: &gltf::Image) !-> rl::Image {
     if let bytes = image.bytes() {
         let mime = image.mime_type()
-        // raylib's image types, `".png"`, are text it reads as C's, so each is a literal.
+        // raylib names an image's type by its file's extension, `".png"`.
         if mime == "image/png" {
             return rl::Image::load_from_memory(".png", bytes)
         }
@@ -283,7 +263,7 @@ fn pixels_of(image: &gltf::Image) !-> rl::Image {
     }
     // `gltf::Asset::load` refuses an image of neither bytes nor a file.
     let path = image.path() or unreachable
-    return rl::Image::load(path.as_cstr())
+    return rl::Image::load(path)
 }
 
 /// An image as an error names it: its file, or its name and its index in the asset.
@@ -299,11 +279,11 @@ fn described(image: &gltf::Image) -> String {
 /// no shimmer; repeated, clamped or mirrored past its edges as its u is, since raylib wraps
 /// both axes alike.
 #[main_thread]
-pub fn set_sampling(texture: rl::Texture, t: &gltf::Texture) {
+pub fn set_sampling(texture: &rl::Texture, t: &gltf::Texture) {
     if t.mag_filter() == gltf::Filter::Nearest {
-        rl::set_texture_filter(texture, .POINT)
+        texture.set_filter(.POINT)
     } else {
-        rl::set_texture_filter(texture, .TRILINEAR)
+        texture.set_filter(.TRILINEAR)
     }
     let mut wrap = rl::TextureWrap::REPEAT
     if t.wrap_u() == .ClampToEdge {
@@ -311,7 +291,7 @@ pub fn set_sampling(texture: rl::Texture, t: &gltf::Texture) {
     } else if t.wrap_u() == .MirroredRepeat {
         wrap = .MIRROR_REPEAT
     }
-    rl::set_texture_wrap(texture, wrap)
+    texture.set_wrap(wrap)
 }
 
 /// A topology as an error names it.

@@ -18,32 +18,14 @@
 // named, with its object and its mouth's shape key; as the program starts in its own folder,
 // give its whole path: `dz run examples/shapekeys -- C:/models/character.glb Head MouthOpen`.
 
-/// raylib's vectors of `vs`, into `out`, which keeps its memory from one frame to the next.
-fn copy_to_rl(vs: &[]Vec3, out: &mut List<rl::Vector3>) kills out@items {
-    while out.len() < vs.len {
-        out.push(rl::Vector3{})
-    }
-    for i in 0..vs.len {
-        out[i] = rl::Vector3::from_vec3(vs[i])
-    }
-}
-
-/// `morph`'s shape, sent to `model`'s mesh on the GPU, through `vertices` and `normals`,
-/// which keep their memory from one frame to the next.
+/// `morph`'s shape, sent to `model`'s mesh on the GPU as it is: raylib's vectors are `std`'s.
 #[main_thread]
-fn send(
-    model: &mut rl::Model,
-    morph: &gltf::Morph,
-    vertices: &mut List<rl::Vector3>,
-    normals: &mut List<rl::Vector3>
-) kills vertices@items, normals@items {
+fn send(model: &mut rl::Model, morph: &gltf::Morph) {
     let n = morph.vertex_count()
     let mut m = model.mesh_mut(0)
-    copy_to_rl(morph.positions(), vertices)
-    m.set_vertices(vertices[..n])
+    m.set_vertices(morph.positions()[..n])
     if morph.normals().len > 0 {
-        copy_to_rl(morph.normals(), normals)
-        m.set_normals(normals[..n])
+        m.set_normals(morph.normals()[..n])
     }
 }
 
@@ -131,11 +113,12 @@ fn main() {
     // A window that can be resized, which in a browser is a canvas the size of the page:
     // raylib fits it to the page whenever the page changes size, and at once when it is
     // told the smallest size it may have.
-    rl::set_config_flags(.{ .WINDOW_RESIZABLE })
-    rl::init_window(1024, 640, "shape keys")
-    defer rl::close_window()
-    rl::set_window_min_size(320, 240)
-    rl::set_target_fps(60)
+    let mut window = rl::Window::open(1024, 640, "shape keys", .{ .WINDOW_RESIZABLE }) or { e ->
+        eprintln!("{}", e.message)
+        return
+    }
+    window.set_min_size(320, 240)
+    window.set_target_fps(60)
 
     // The shaders' text is built into the program, `#load`, so no file need be beside it. A
     // browser draws with WebGL, whose shaders are GLSL ES 1.00, not the desktop's GLSL 3.30.
@@ -146,14 +129,22 @@ fn main() {
         let vert = String(#load("vert.glsl"))
         let frag = String(#load("frag.glsl"))
     }
-    let mut shader = rl::Shader::load_from_memory(vert.as_cstr(), frag.as_cstr())
-    let view_at = shader.get_location("viewPosition")
+    let mut shader = rl::Shader::load_from_memory(vert, frag) or { e ->
+        eprintln!("{}", e.message)
+        return
+    }
+    // A uniform the shaders do not use is none: both are, in the shaders built in.
+    let view_at = shader.location_of("viewPosition") or {
+        eprintln!("the shader has no viewPosition")
+        return
+    }
+    let light_at = shader.location_of("lightDirection") or {
+        eprintln!("the shader has no lightDirection")
+        return
+    }
     // The light comes from above, in front and to the right.
-    shader.set_value(shader.get_location("lightDirection"), [-0.4f, -1.0f, -0.6f][..], .VEC3)
+    shader.set_value(light_at, [-0.4f, -1.0f, -0.6f][..], .VEC3)
 
-    // What is sent to the GPU, kept from frame to frame.
-    let mut vertices = List<rl::Vector3>()
-    let mut normals = List<rl::Vector3>()
     // Each primitive's keys, read once, and its model, in the shape of the weights Blender
     // left: the model is made in the shape of no keys, the Basis.
     let mut morphs = List<gltf::Morph>()
@@ -165,7 +156,7 @@ fn main() {
             eprintln!("{} cannot be drawn: {}", name, e.message)
             return
         }
-        send(&mut model, &morph, &mut vertices, &mut normals)
+        send(&mut model, &morph)
         for i in 0..model.material_count() {
             model.set_material_shader(i, &shader)
         }
@@ -184,16 +175,16 @@ fn main() {
         return
     }).size().length()
     let mut camera = rl::Camera3D{
-        position: rl::Vector3::from_vec3(center + Vec3{ x: 0.4, y: 0.3, z: 1.6 } * size),
-        target: rl::Vector3::from_vec3(center),
-        up: rl::Vector3{ x: 0.0, y: 1.0, z: 0.0 },
+        position: center + Vec3{ x: 0.4, y: 0.3, z: 1.6 } * size,
+        target: center,
+        up: Vec3::Y,
         fovy: 45.0,
         projection: .PERSPECTIVE,
     }
 
-    while !rl::window_should_close() {
-        let now = rl::get_time() as f32
-        let step = rl::get_frame_time()
+    while !window.should_close() {
+        let now = window.time() as f32
+        let step = window.frame_time()
         if rl::is_key_pressed(.SPACE) && mouth != none {
             talks = !talks
         }
@@ -224,31 +215,31 @@ fn main() {
         // The shape of these weights, worked out in place, and sent only if it changed.
         for i in 0..models.len() {
             if morphs[i].blend(weights[..]) {
-                send(&mut models[i], &morphs[i], &mut vertices, &mut normals)
+                send(&mut models[i], &morphs[i])
             }
         }
 
         // Where the camera is, for the shader's highlight.
         let eye = camera.position
         shader.set_value(view_at, [eye.x, eye.y, eye.z][..], .VEC3)
-        rl::begin_drawing()
-        rl::clear_background(.RAYWHITE)
-        rl::begin_mode3_d(camera)
-        for &m in models {
-            m.draw(rl::Vector3{}, 1.0, .WHITE)
+        let d = window.begin_drawing()
+        d.clear_background(.RAYWHITE)
+        {
+            let m = d.begin_mode_3d(camera)
+            for &model in models {
+                m.draw_model(model, Vec3::ZERO, 1.0, .WHITE)
+            }
+            m.draw_grid(10, size / 4.0)
         }
-        rl::draw_grid(10, size / 4.0)
-        rl::end_mode3_d()
         for t in 0..weights.len() {
             let mut mark = " "
             if t == chosen {
                 mark = ">"
             }
             let line = format!("{} {} {}%", mark, mesh.target_name(t), (weights[t] * 100.0) as i32)
-            rl::draw_text(line.as_cstr(), 10, 10 + 24 * t as i32, 20, .DARKGRAY)
+            d.draw_text(line, 10, 10 + 24 * t as i32, 20, .DARKGRAY)
         }
-        let bottom = rl::get_screen_height() - 30
-        rl::draw_text("space: talk   left/right: choose a key   up/down: move it", 10, bottom, 20, .GRAY)
-        rl::end_drawing()
+        let bottom = window.height() - 30
+        d.draw_text("space: talk   left/right: choose a key   up/down: move it", 10, bottom, 20, .GRAY)
     }
 }
