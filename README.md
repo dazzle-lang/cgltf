@@ -13,8 +13,8 @@ gltf = { git = "https://github.com/dazzle-lang/cgltf", version = "0.3.0" }
 std  = { open = true }
 ```
 
-It needs `dz` built from Dazzle's `master` of 2026-12-16 or later, whose import reads
-cgltf's `cgltf_size` as a `usize`.
+It needs Dazzle 0.5.0 or later. The examples, over raylib's binding 0.5.0, need 0.5.1, or
+`dz` built from Dazzle's `master` of 2026-12-20 or later.
 
 ```dz
 fn main() {
@@ -179,10 +179,10 @@ its functions renamed, `cgltf_parse` to `dzcgltf_parse`, so a program can use bo
 
 | This module | cgltf | Dazzle |
 |---|---|---|
-| 0.3.0 | 1.15 | `master` of 2026-12-16 or later; changes what a program writes, below |
-| 0.2.0 | 1.15 | `master` of 2026-12-16 or later |
-| 0.1.1 | 1.15 | `master` of 2026-12-16 or later |
-| 0.1.0 | 1.15 | `master` of 2026-12-16 or later; a name past ASCII is read as the file escapes it, `T\u00fcr` |
+| 0.3.0 | 1.15 | 0.5.0 or later; changes what a program writes, below |
+| 0.2.0 | 1.15 | 0.5.0 or later |
+| 0.1.1 | 1.15 | 0.5.0 or later |
+| 0.1.0 | 1.15 | 0.5.0 or later; a name past ASCII is read as the file escapes it, `T\u00fcr` |
 
 0.3.0 changes what a program written for 0.2.0 writes, so that there is one way to do each
 thing, a failure is one, and counts are `usize`:
